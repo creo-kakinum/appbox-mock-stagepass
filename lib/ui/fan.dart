@@ -1634,7 +1634,7 @@ class _ShareRow extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${tk.seats}枚のうち1枚を同行者へ', style: const TextStyle(fontWeight: FontWeight.w900)),
+            Text('同行者に1枚わたす', style: const TextStyle(fontWeight: FontWeight.w900)),
             Text(
                 tk.companion == null
                     ? '分配すると、同行者はそれぞれのスマホで入場できます'
