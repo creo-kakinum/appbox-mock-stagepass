@@ -500,7 +500,7 @@ class _EntryPageState extends State<_EntryPage> {
           child: Column(children: [
             Icon(open ? Icons.qr_code_scanner : Icons.schedule, size: 48, color: open ? const Color(0xFF7B5CFF) : Colors.grey),
             const SizedBox(height: 6),
-            Text(open ? '入場受付中' : '受付時間外（開場1時間前 ${fmtDateTime(sh.doors.subtract(const Duration(hours: 1)))} から）',
+            Text(open ? '入場受付中' : '受付時間外（${fmtDateTime(sh.start.subtract(const Duration(hours: 3)))} から）',
                 textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 4),
             const Text('電子チケットのQRを読み取ると、入場の確認と同時にファンへ参戦カードが届きます', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.grey)),

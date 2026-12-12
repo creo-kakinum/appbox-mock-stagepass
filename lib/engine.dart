@@ -119,15 +119,15 @@ List<Slot> slotsOf(AppState s, String showId) {
   return l;
 }
 
-/// 受付時間内か（開場1時間前〜終演）
-bool entryOpen(AppState s, Show sh) => !s.now.isBefore(sh.doors.subtract(const Duration(hours: 1))) && s.now.isBefore(sh.end);
+/// 受付時間内か（物販の受取開始＝開演3時間前〜終演）
+bool entryOpen(AppState s, Show sh) => !s.now.isBefore(sh.start.subtract(const Duration(hours: 3))) && s.now.isBefore(sh.end);
 
 /// 会場でのチェックイン（位置情報）ができるか。理由を返す。null ならできる
 String? checkinBlock(AppState s, Show sh) {
   final t = myTicket(s, sh.id);
   if (t == null) return 'この公演のチケットがありません';
   if (s.attends.any((a) => a.fanId == AppState.me && a.showId == sh.id)) return 'この公演はチェックイン済みです';
-  if (!entryOpen(s, sh)) return 'チェックインは開場1時間前から終演までです';
+  if (!entryOpen(s, sh)) return 'チェックインは開演3時間前から終演までです';
   if (s.atVenue != sh.venueId) return '会場に着くとチェックインできます（位置情報）';
   return null;
 }

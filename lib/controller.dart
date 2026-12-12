@@ -166,7 +166,7 @@ class AppController extends ChangeNotifier {
     final t = e.myTicket(s, showId);
     if (t == null) return 'ファンアプリの本人はこの公演のチケットを持っていません';
     if (t.used) return 'このチケットは入場済みです';
-    if (!e.entryOpen(s, sh)) return '入場受付の時間外です（開場1時間前から）';
+    if (!e.entryOpen(s, sh)) return '入場受付の時間外です（開演3時間前から）';
     final f = e.fanOf(s, AppState.me, sh.tenantId);
     final ns = e.recordAttend(s, AppState.me, sh, '入場QR');
     e.log(s, who, '入場QR読み取り ${s.myName}');

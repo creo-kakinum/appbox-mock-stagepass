@@ -926,7 +926,13 @@ class _OrderPageState extends State<_OrderPage> {
                   onPressed: count == 0 || slot == null
                       ? null
                       : () async {
-                          final ok = await confirm(context, '注文を確定', '合計 ${yen(sub - disc)}\n受取 ${fmtTime(slotById(s, slot!).start)}〜\n登録済みのカード ****1234 で決済します（モック）',
+                          var p2 = 0;
+                          for (final x in myCoupons(c.s, tenantId: sh.tenantId)) {
+                            if (x.id == coupon) p2 = x.percent;
+                          }
+                          final sub2 = ps.fold<int>(0, (a, p) => a + p.price * (qty[p.id] ?? 0));
+                          final pay = sub2 - sub2 * p2 ~/ 100;
+                          final ok = await confirm(context, '注文を確定', '合計 ${yen(pay)}\n受取 ${fmtTime(slotById(s, slot!).start)}〜\n登録済みのカード ****1234 で決済します（モック）',
                               ok: '確定する');
                           if (!ok || !context.mounted) return;
                           await showProgress(context, '決済しています…（モック）');
