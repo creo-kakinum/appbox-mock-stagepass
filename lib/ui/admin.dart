@@ -148,7 +148,8 @@ class _AdminMainState extends State<_AdminMain> {
                   )
                 : Text(t.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16), overflow: TextOverflow.ellipsis),
           ),
-          Text('${a.name}（${a.role}）', style: const TextStyle(fontSize: 12, color: Colors.grey), overflow: TextOverflow.ellipsis),
+          if (wide) Text('${a.name}（${a.role}）', style: const TextStyle(fontSize: 12, color: Colors.grey), overflow: TextOverflow.ellipsis)
+          else Pill(a.role, color: Colors.grey),
           IconButton(tooltip: 'ログアウト', onPressed: c.adminLogout, icon: const Icon(Icons.logout, size: 20)),
         ]),
       );
