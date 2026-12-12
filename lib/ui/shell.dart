@@ -164,7 +164,7 @@ class _MockBar extends StatelessWidget {
       builder: (context, _) {
         final s = c.s;
         final adminMode = view == Mode.admin;
-        final who = adminMode ? (c.admin == null ? '未ログイン' : c.admin!.name) : s.myName;
+        final who = adminMode ? (c.admin == null ? '未ログイン' : c.admin!.name) : (wide ? s.myName : s.myName.split(' ').last);
         return Container(
           height: 44,
           color: _bar,
@@ -182,7 +182,8 @@ class _MockBar extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             // ユーザー切替
-            Flexible(
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 220 : 96),
               child: PopupMenuButton<String>(
                 tooltip: 'ユーザーを切り替える',
                 position: PopupMenuPosition.under,
@@ -229,7 +230,7 @@ class _MockBar extends StatelessWidget {
                     Icon(adminMode ? Icons.badge_outlined : Icons.person_rounded, size: 15, color: Colors.white70),
                     const SizedBox(width: 4),
                     Flexible(child: Text(who, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
-                    const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white70),
+                    if (wide) const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white70),
                   ]),
                 ),
               ),
@@ -288,7 +289,7 @@ class _Seg extends StatelessWidget {
             onTap: () => onChanged(e.key),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(color: value == e.key ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(99)),
               child: Text(e.value,
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: value == e.key ? const Color(0xFF14121C) : Colors.white70)),

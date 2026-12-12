@@ -638,6 +638,17 @@ class _CheckinCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(21),
         child: Stack(children: [
           Positioned.fill(child: CustomPaint(painter: StageLights(color: col, seed: 7, beams: 5))),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [St.night.withValues(alpha: .55), St.night.withValues(alpha: .25), St.night.withValues(alpha: .7)],
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.all(18),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
