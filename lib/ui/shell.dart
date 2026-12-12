@@ -55,7 +55,7 @@ class _ShellState extends State<Shell> {
     if (t == null || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(t), behavior: SnackBarBehavior.floating, duration: const Duration(seconds: 3)));
+      ..showSnackBar(SnackBar(content: Text(t), behavior: SnackBarBehavior.floating, margin: const EdgeInsets.fromLTRB(16, 0, 16, 96), duration: const Duration(seconds: 3)));
     widget.c.toast.value = null;
   }
 
@@ -170,6 +170,8 @@ class _MockBar extends StatelessWidget {
           color: _bar,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(children: [
+            Expanded(
+              child: Row(children: [
             Tooltip(
               message: '架空の団体・架空データのみ。実在の個人情報は入力しないでください',
               child: Container(
@@ -243,7 +245,9 @@ class _MockBar extends StatelessWidget {
               ],
               onChanged: onView,
             ),
-            const Spacer(),
+              ]),
+            ),
+            const SizedBox(width: 6),
             // シナリオ操作（現在時刻つき）
             InkWell(
               borderRadius: BorderRadius.circular(99),

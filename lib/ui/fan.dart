@@ -20,9 +20,12 @@ class FanApp extends StatelessWidget {
       data: St.theme(),
       child: DefaultTextStyle(
         style: const TextStyle(color: St.text, fontSize: 14, height: 1.5),
-        child: Navigator(
-          key: ValueKey(c.s.me), // ユーザーを切り替えたら画面の積み重ねをリセット
-          onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => _FanGate(c: c)),
+        child: ListenableBuilder(
+          listenable: c,
+          builder: (context, _) => Navigator(
+            key: ValueKey(c.s.me), // ユーザーを切り替えたら画面の積み重ねをリセット
+            onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => _FanGate(c: c)),
+          ),
         ),
       ),
     );
@@ -478,7 +481,9 @@ class _Home extends StatelessWidget {
     final hello = h < 5 ? 'こんばんは' : (h < 11 ? 'おはようございます' : (h < 18 ? 'こんにちは' : 'こんばんは'));
     final posts = feed(s, s.follows).take(2).toList();
     return ListView(padding: EdgeInsets.zero, children: [
-      _Top(c: c, title: '$hello、\n${s.myName.split(' ').last}さん'),
+      _Top(c: c, title: '${s.myName.split(' ').last}さん', sub: mine.isEmpty
+              ? '$hello。推しの現場を見つけよう'
+              : (sameDay(mine.first.start, s.now) ? '$hello。今日は現場の日です' : '$hello。次の現場まで、あと${dayOf(mine.first.start).difference(dayOf(s.now)).inDays}日')),
       Padding(
         padding: _pad,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -606,7 +611,7 @@ class _StubActions extends StatelessWidget {
             ? FilledButton.icon(
                 onPressed: () => _go(context, _OrderPage(c: c, showId: sh.id)),
                 icon: const Icon(Icons.shopping_bag_outlined, size: 20),
-                label: const Text('グッズ取り置き'),
+                label: const Text('取り置き'),
               )
             : OutlinedButton.icon(
                 onPressed: () => _go(context, _OrderDetail(c: c, orderId: ord.id)),
@@ -1846,12 +1851,15 @@ class AttendStub extends StatelessWidget {
               SizedBox(
                 width: 82,
                 child: Stack(alignment: Alignment.center, children: [
-                  Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Positioned(
+                    top: 12,
+                    child: Column(children: [
                     const Text('通算', style: TextStyle(color: St.paperSub, fontSize: 10, fontWeight: FontWeight.w700)),
                     Text('${a.nth}', style: const TextStyle(color: St.paperInk, fontSize: 34, fontWeight: FontWeight.w900, height: 1.05, fontFeatures: St.tab)),
                     const Text('回目', style: TextStyle(color: St.paperSub, fontSize: 10, fontWeight: FontWeight.w700)),
                   ]),
-                  Positioned(bottom: 8, child: Stamp(text: '入場済', color: col, size: .55)),
+                  ),
+                  Positioned(bottom: 10, child: Stamp(text: '入場済', color: col, size: .6)),
                 ]),
               ),
             ]),
