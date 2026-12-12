@@ -84,6 +84,9 @@ const _pages = {
   'fans': 'ファン',
   'entry': '入場受付',
   'pickup': 'グッズ受け渡し',
+  'posts': 'タイムライン投稿',
+  'letters': '応援レター',
+  'rewards': 'ポイント特典',
   'push': 'プッシュ配信',
   'goods': 'グッズ・在庫',
   'tenants': '参加団体',
@@ -95,6 +98,9 @@ const _icons = {
   'fans': Icons.groups_outlined,
   'entry': Icons.qr_code_scanner,
   'pickup': Icons.inventory_2_outlined,
+  'posts': Icons.forum_outlined,
+  'letters': Icons.mail_outline,
+  'rewards': Icons.card_giftcard,
   'push': Icons.campaign_outlined,
   'goods': Icons.sell_outlined,
   'tenants': Icons.apartment,
@@ -218,6 +224,12 @@ class _AdminMainState extends State<_AdminMain> {
         return _PickupPage(c: c);
       case 'push':
         return _PushPage(c: c);
+      case 'posts':
+        return _PostsPage(c: c);
+      case 'letters':
+        return _LettersPage(c: c);
+      case 'rewards':
+        return _RewardsPage(c: c);
       case 'goods':
         return _GoodsPage(c: c);
       case 'tenants':
@@ -272,7 +284,13 @@ class _Dash extends StatelessWidget {
           Kpi(label: 'ファンクラブ会員', value: '${fs.length}人', sub: 'このアプリで会員証を発行'),
           Kpi(label: 'スーパーファン', value: '$sup人', sub: '参戦$superVisits回以上 or 購入${yen(superSpend)}以上', color: col),
           Kpi(label: '今月来場したファン', value: '$month人', sub: '${s.now.month}月の参戦記録'),
-          Kpi(label: 'グッズ事前注文', value: yen(sales), sub: '物販の行列を減らした売上'),
+          Kpi(label: 'グッズ取り置き', value: yen(sales), sub: '会場で受け渡し・会計した分を含む'),
+        ]),
+        _grid(box, [
+          Kpi(label: '今日アプリを開いたファン', value: '${(fs.length * .46).round()}人', sub: '推しチェック・タイムライン閲覧（模擬）'),
+          Kpi(label: '未読の応援レター', value: '${s.letters.where((l) => l.tenantId == tid && l.heartAt == null).length}通', sub: 'ハートを返すとファンに通知', color: col),
+          Kpi(label: '直近の投稿のいいね', value: '${s.posts.where((p) => p.tenantId == tid).fold<int>(0, (a, p) => a + p.likes)}', sub: 'タイムライン全体'),
+          Kpi(label: '特典の応募', value: '${s.rewards.where((r) => r.tenantId == tid).fold<int>(0, (a, r) => a + r.entries)}口', sub: 'ポイントで応募'),
         ]),
         const SectionTitle('次の公演'),
         if (shows.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('予定されている公演はありません'))),
@@ -413,7 +431,7 @@ class _FansPageState extends State<_FansPage> {
               const SizedBox(width: 6),
               Pill(rankOf(f.visits), color: rankColors[rankIndex(f.visits)]),
               if (isSuper(f)) ...[const SizedBox(width: 4), const Pill('SUPER', color: Color(0xFFFF4F8B), filled: true)],
-              if (f.id == AppState.me) ...[const SizedBox(width: 4), const Pill('アプリ操作中')],
+              if (s.profiles.any((p) => p.id == f.id)) ...[const SizedBox(width: 4), Pill(f.id == s.me ? 'アプリ操作中' : 'モックユーザー')],
             ]),
             subtitle: Text('${f.memberNo} ・ 参戦${f.visits}回 ・ ${yen(f.spend)} ・ 最終 ${f.last == null ? '-' : fmtDate(f.last!)}'),
             onTap: () => _fanDialog(context, s, f),
@@ -424,7 +442,7 @@ class _FansPageState extends State<_FansPage> {
   }
 
   void _fanDialog(BuildContext context, AppState s, Fan f) {
-    final atts = f.id == AppState.me ? myAttends(s, f.tenantId) : <Attend>[];
+    final atts = f.id == s.me ? myAttends(s, f.tenantId) : <Attend>[];
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -558,7 +576,7 @@ class _PickupPageState extends State<_PickupPage> {
     final prep = os.where((o) => o.status == '準備中').length;
     final ready = os.where((o) => o.status == '受取可能').toList();
     final done = os.where((o) => o.status == '受取済').length;
-    String nameOf(Order o) => o.fanId == AppState.me ? s.myName : (fanOf(s, o.fanId, sh.tenantId)?.name ?? o.fanId);
+    String nameOf(Order o) => o.fanId == s.me ? s.myName : (fanOf(s, o.fanId, sh.tenantId)?.name ?? o.fanId);
     return ListView(padding: const EdgeInsets.all(14), children: [
       _ShowPicker(s: s, shows: shows, value: showId, onChanged: (v) => setState(() => showId = v)),
       const SizedBox(height: 10),
@@ -574,10 +592,10 @@ class _PickupPageState extends State<_PickupPage> {
           onPressed: ready.isEmpty
               ? null
               : () async {
-                  final mine = ready.where((o) => o.fanId == AppState.me).toList();
+                  final mine = ready.where((o) => o.fanId == s.me).toList();
                   final k = await showScanner(context, '受取QRを読み取る', [
                     if (mine.isNotEmpty) MapEntry(mine.first.id, 'ファンアプリの受取QR\n（${s.myName}・${mine.first.items}点）'),
-                    MapEntry(ready.firstWhere((o) => o.fanId != AppState.me, orElse: () => ready.first).id, 'ほかのファンの受取QR'),
+                    MapEntry(ready.firstWhere((o) => o.fanId != s.me, orElse: () => ready.first).id, 'ほかのファンの受取QR'),
                   ]);
                   if (k == null || !context.mounted) return;
                   await showProgress(context, '照合しています…', ms: 500);
@@ -586,21 +604,21 @@ class _PickupPageState extends State<_PickupPage> {
           icon: const Icon(Icons.qr_code_scanner),
           label: const Text('受取QRを読み取る'),
         ),
-        OutlinedButton(onPressed: prep == 0 ? null : () => c.markReady(sh.id), child: const Text('準備完了にする（注文者に通知）')),
+        OutlinedButton(onPressed: prep == 0 ? null : () => c.markReady(sh.id), child: const Text('準備完了にする（予約者に通知）')),
       ]),
       const SizedBox(height: 4),
-      const Text('受取開始（開演3時間前）になると自動で「受取可能」になり、注文者に通知が届きます', style: TextStyle(fontSize: 11, color: Colors.grey)),
+      const Text('受取開始（開演3時間前）になると自動で「受取可能」になり、予約者に通知が届きます。お支払いは受け渡しのときに会場で行います', style: TextStyle(fontSize: 11, color: Colors.grey)),
       const SectionTitle('受取時間ごとの注文'),
-      if (os.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('この公演の事前注文はまだありません'))),
+      if (os.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('この公演の取り置き予約はまだありません'))),
       for (final o in os)
         Card(
           child: ListTile(
             dense: true,
             leading: Text(fmtTime(slotById(s, o.slotId).start), style: const TextStyle(fontWeight: FontWeight.w900)),
-            title: Text('${nameOf(o)}（${o.id}）', style: TextStyle(fontWeight: o.fanId == AppState.me ? FontWeight.w900 : FontWeight.w600)),
+            title: Text('${nameOf(o)}（${o.id}）', style: TextStyle(fontWeight: o.fanId == s.me ? FontWeight.w900 : FontWeight.w600)),
             subtitle: Text(o.lines.map((l) => '${productById(s, l.productId).name}×${l.qty}').join('、'), maxLines: 2, overflow: TextOverflow.ellipsis),
             trailing: o.status == '受取可能'
-                ? TextButton(onPressed: () => c.say(c.pickup(o.id)), child: const Text('渡した'))
+                ? TextButton(onPressed: () => c.say(c.pickup(o.id)), child: const Text('受け渡し・会計'))
                 : Pill(o.status, color: o.status == '受取済' ? Colors.grey : const Color(0xFFE08A00)),
           ),
         ),
@@ -625,7 +643,7 @@ class _PushPageState extends State<_PushPage> {
 
   static const templates = {
     'super': ['いつも応援ありがとう！', '日頃の感謝をこめて、次の公演のグッズに使えるクーポンをお届けします。'],
-    'ticket': ['グッズの事前注文は前日まで', '当日は並ばずに受け取れます。受取時間を選んで事前注文してください。'],
+    'ticket': ['グッズの取り置き予約は前日まで', '当日は並ばずに受け取れます。受取時間を選んで取り置き予約してください。'],
     'dormant': ['お久しぶりです！', '最近会えていないあなたへ。次の公演、ぜひ遊びに来てください。'],
     'new': ['はじめての現場ガイド', '初参戦の方向けに、会場の楽しみ方とおすすめグッズをまとめました。'],
     'all': ['新しい公演が決まりました', '詳しくはアプリの「公演」をご覧ください。'],
@@ -820,5 +838,198 @@ class _LogPage extends StatelessWidget {
         return ListTile(dense: true, title: Text(l.what), subtitle: Text('${fmtDateTime(l.at)} ・ ${l.who}'));
       },
     );
+  }
+}
+
+
+// ---------------------------------------------------------------- タイムライン投稿
+
+class _PostsPage extends StatefulWidget {
+  const _PostsPage({required this.c});
+  final AppController c;
+  @override
+  State<_PostsPage> createState() => _PostsPageState();
+}
+
+class _PostsPageState extends State<_PostsPage> {
+  final body = TextEditingController();
+  String? author;
+  int art = 1;
+  @override
+  void dispose() {
+    body.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final s = c.s;
+    final t = tenantById(s, c.adminTenant);
+    final names = [t.name, ...t.members.map((m) => m.name).where((n) => n != t.name)];
+    if (author == null || !names.contains(author)) author = names.length > 1 ? names[1] : names.first;
+    final ps = s.posts.where((p) => p.tenantId == t.id).toList()..sort((a, b) => b.at.compareTo(a.at));
+    final fans = s.fans.where((f) => f.tenantId == t.id).length;
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('メンバーとして投稿する', style: TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final n in names) ChoiceChip(label: Text(n), selected: author == n, onSelected: (_) => setState(() => author = n)),
+            ]),
+            const SizedBox(height: 10),
+            TextField(controller: body, maxLines: 4, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: '本文', hintText: 'リハーサルの様子、公演の告知、ファンへのお礼など')),
+            const SizedBox(height: 8),
+            Row(children: [
+              const Text('画像（モックは照明の絵）'),
+              const SizedBox(width: 10),
+              DropdownButton<int>(
+                value: art,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('なし')),
+                  DropdownMenuItem(value: 1, child: Text('画像1')),
+                  DropdownMenuItem(value: 2, child: Text('画像2')),
+                  DropdownMenuItem(value: 3, child: Text('画像3')),
+                ],
+                onChanged: (v) => setState(() => art = v ?? 0),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: body.text.trim().length < 2
+                  ? null
+                  : () {
+                      c.addPost(t.id, author!, body.text, art);
+                      body.clear();
+                      setState(() {});
+                    },
+              icon: const Icon(Icons.send),
+              label: Text('投稿する（フォロー中の$fans人に通知）'),
+            ),
+          ]),
+        ),
+      ),
+      const SectionTitle('これまでの投稿'),
+      for (final p in ps)
+        Card(
+          child: ListTile(
+            title: Text(p.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${p.author}　${fmtDateTime(p.at)}'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.favorite, size: 16, color: Color(0xFFFF4F8B)),
+              const SizedBox(width: 4),
+              Text('${p.likes}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------- 応援レター
+
+class _LettersPage extends StatefulWidget {
+  const _LettersPage({required this.c});
+  final AppController c;
+  @override
+  State<_LettersPage> createState() => _LettersPageState();
+}
+
+class _LettersPageState extends State<_LettersPage> {
+  bool unreadOnly = true;
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final s = c.s;
+    final tid = c.adminTenant;
+    final ls = s.letters.where((l) => l.tenantId == tid && (!unreadOnly || l.heartAt == null)).toList()..sort((a, b) => b.at.compareTo(a.at));
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      const Text('ファンからのレターを確認して、メンバーに渡します。メンバーが読んだら「ハートを返す」を押すと、ファンのアプリに通知が届きます。', style: TextStyle(fontSize: 13)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 6, children: [
+        ChoiceChip(label: const Text('まだハートを返していない'), selected: unreadOnly, onSelected: (_) => setState(() => unreadOnly = true)),
+        ChoiceChip(label: const Text('すべて'), selected: !unreadOnly, onSelected: (_) => setState(() => unreadOnly = false)),
+      ]),
+      const SizedBox(height: 8),
+      if (ls.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('レターはありません'))),
+      for (final l in ls)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: Text('${l.fanName}さん → ${l.to}', style: const TextStyle(fontWeight: FontWeight.w800))),
+                if (s.profiles.any((p) => p.id == l.fanId)) Pill(l.fanId == s.me ? 'アプリ操作中' : 'モックユーザー'),
+                const SizedBox(width: 6),
+                Text(fmtDateTime(l.at), style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              ]),
+              const SizedBox(height: 6),
+              Text(l.body),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: l.heartAt != null
+                    ? Text('ハート済み（${fmtDate(l.heartAt!)}）', style: const TextStyle(color: Color(0xFFFF4F8B), fontWeight: FontWeight.w700))
+                    : FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFF4F8B)),
+                        onPressed: () => c.heartLetter(l.id),
+                        icon: const Icon(Icons.favorite, size: 18),
+                        label: Text('${l.to}からハートを返す'),
+                      ),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------- ポイント特典
+
+class _RewardsPage extends StatelessWidget {
+  const _RewardsPage({required this.c});
+  final AppController c;
+  @override
+  Widget build(BuildContext context) {
+    final s = c.s;
+    final rs = s.rewards.where((r) => r.tenantId == c.adminTenant).toList();
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      const Text('ファンがためた推しポイントで応募できる特典です。締め切り後に抽選すると、応募者に結果が通知されます。', style: TextStyle(fontSize: 13)),
+      const SizedBox(height: 8),
+      if (rs.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('特典はまだありません'))),
+      for (final r in rs)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(child: Text(r.title, style: const TextStyle(fontWeight: FontWeight.w800))),
+                Pill(r.instant ? 'すぐもらえる' : (r.drawn ? '抽選済み' : '${fmtDate(r.deadline)}締切'), color: r.drawn ? Colors.grey : null),
+              ]),
+              Text(r.detail, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Text('${r.cost}pt/口', style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(width: 12),
+                Text(r.instant ? '受け取り ${r.entries}人' : '応募 ${r.entries}口・当選 ${r.winners}名'),
+                const Spacer(),
+                if (!r.instant && !r.drawn)
+                  FilledButton(
+                    onPressed: () async {
+                      if (await confirm(context, '抽選しますか？', '「${r.title}」の応募を締め切って抽選し、応募者に結果を通知します。', ok: '抽選する')) c.drawReward(r.id);
+                    },
+                    child: const Text('抽選する'),
+                  ),
+              ]),
+              if (r.wonBy.isNotEmpty)
+                Text('モックユーザーの当選：${r.wonBy.map((id) => s.profiles.firstWhere((p) => p.id == id, orElse: () => UserProfile(id: id, name: id, label: '')).name).join('、')}',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            ]),
+          ),
+        ),
+    ]);
   }
 }

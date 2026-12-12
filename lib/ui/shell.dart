@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -7,15 +8,15 @@ import '../engine.dart';
 import '../env.dart';
 import '../models.dart';
 import 'admin.dart';
-import 'common.dart';
 import 'fan.dart';
 import 'panel.dart';
+import 'stage.dart';
 
-const _ink = Color(0xFF14121C);
-const _accent = Color(0xFF7B5CFF);
+const _bar = Color(0xFF0B0814);
+const _accent = Color(0xFFFFC14D);
 
-/// 全体の枠。モックでは「モック版」表示と、ファンアプリ／管理Web／操作パネルの切替を持つ。
-/// 広い画面（PC）では3つを横に並べる。本番ビルド（APP_ENV=prod）ではこれらを含めない。
+/// 全体の枠。モックに関係するもの（モック版の表示・ユーザー切替・アプリ／管理Webの切替・シナリオ操作）は
+/// 画面のいちばん上の1行にまとめる。本番ビルド（APP_ENV=prod）ではこの行を含めない。
 class Shell extends StatefulWidget {
   const Shell({super.key, required this.c});
   final AppController c;
@@ -24,8 +25,11 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
+enum Mode { fan, admin, both }
+
 class _ShellState extends State<Shell> {
-  int view = 0;
+  final key = GlobalKey<ScaffoldState>();
+  Mode view = Mode.fan;
   Notice? banner;
   Timer? _t;
 
@@ -70,58 +74,57 @@ class _ShellState extends State<Shell> {
     if (n == null) return;
     final c = widget.c;
     c.readNotice(n.id);
-    // 通知の種類に合わせて開く画面を変える
-    var tab = 0;
-    if (n.kind == 'goods') tab = 2;
-    if (n.kind == 'attend') tab = 3;
-    if (n.kind == 'remind') tab = 1;
-    c.openTab(tab);
+    const tabs = {'goods': 2, 'attend': 3, 'remind': 0, 'post': 1, 'letter': 4, 'coupon': 4, 'campaign': 0};
+    c.openTab(tabs[n.kind] ?? 0);
     setState(() {
       banner = null;
-      view = 0;
+      if (view == Mode.admin) view = Mode.fan;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
-    final wide = MediaQuery.of(context).size.width >= 1180;
+    final w = MediaQuery.of(context).size.width;
+    final wide = w >= 1100;
+    if (!wide && view == Mode.both) view = Mode.fan;
     Widget body;
     if (!Env.isMock) {
       body = target == 'admin' ? AdminApp(c: c) : FanApp(c: c);
+    } else if (view == Mode.admin) {
+      body = AdminApp(c: c);
     } else if (wide) {
-      body = Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
-          child: _Pane(
-            label: 'ファンアプリ（スマホ）',
-            icon: Icons.phone_iphone,
-            child: SizedBox(width: 400, child: _PhoneFrame(child: _withBanner(FanApp(c: c)))),
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 12, 8, 16),
-            child: _Pane(
-              label: '管理Web（事務所・劇団・物販スタッフ）',
-              icon: Icons.space_dashboard_outlined,
-              child: ClipRRect(borderRadius: BorderRadius.circular(16), child: AdminApp(c: c)),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 16, 16),
-          child: _Pane(label: '操作パネル（モックのみ）', icon: Icons.tune, child: SizedBox(width: 340, child: ScenarioPanel(c: c))),
-        ),
-      ]);
+      final phone = _PhoneFrame(child: _withBanner(FanApp(c: c)));
+      body = view == Mode.both
+          ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(padding: const EdgeInsets.fromLTRB(20, 16, 12, 16), child: SizedBox(width: 400, child: phone)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 20, 16),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(16), child: AdminApp(c: c)),
+                ),
+              ),
+            ])
+          : Container(
+              color: St.night,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: SizedBox(width: 400, child: phone),
+            );
     } else {
-      body = IndexedStack(index: view, children: [_withBanner(FanApp(c: c)), AdminApp(c: c), ScenarioPanel(c: c)]);
+      body = _withBanner(FanApp(c: c));
     }
     return Scaffold(
+      key: key,
+      endDrawer: Env.isMock
+          ? Drawer(
+              width: math.min(400.0, w * .92),
+              child: SafeArea(child: ScenarioPanel(c: c, onClose: () => key.currentState?.closeEndDrawer())),
+            )
+          : null,
       body: SafeArea(
         child: Column(children: [
-          if (Env.isMock) _MockBar(c: c),
-          if (Env.isMock && !wide) _ModeTabs(index: view, onChanged: (i) => setState(() => view = i)),
+          if (Env.isMock) _MockBar(c: c, view: view, wide: wide, onView: (v) => setState(() => view = v), onScenario: () => key.currentState?.openEndDrawer()),
           Expanded(child: body),
         ]),
       ),
@@ -145,24 +148,150 @@ class _ShellState extends State<Shell> {
   }
 }
 
-class _Pane extends StatelessWidget {
-  const _Pane({required this.label, required this.icon, required this.child});
-  final String label;
-  final IconData icon;
-  final Widget child;
+/// いちばん上の1行（モック専用）
+class _MockBar extends StatelessWidget {
+  const _MockBar({required this.c, required this.view, required this.wide, required this.onView, required this.onScenario});
+  final AppController c;
+  final Mode view;
+  final bool wide;
+  final ValueChanged<Mode> onView;
+  final VoidCallback onScenario;
+
   @override
   Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 16, color: Colors.grey),
-          const SizedBox(width: 6),
-          Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.grey)),
-        ]),
-      ),
-      Expanded(child: child),
-    ]);
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final s = c.s;
+        final adminMode = view == Mode.admin;
+        final who = adminMode ? (c.admin == null ? '未ログイン' : c.admin!.name) : s.myName;
+        return Container(
+          height: 44,
+          color: _bar,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(children: [
+            Tooltip(
+              message: '架空の団体・架空データのみ。実在の個人情報は入力しないでください',
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(color: _accent, borderRadius: BorderRadius.circular(6)),
+                child: Text(wide ? 'モック版' : 'モック', style: const TextStyle(color: Color(0xFF2B1D14), fontWeight: FontWeight.w900, fontSize: 11)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // ユーザー切替
+            Flexible(
+              child: PopupMenuButton<String>(
+                tooltip: 'ユーザーを切り替える',
+                position: PopupMenuPosition.under,
+                onSelected: (v) {
+                  if (v.startsWith('fan:')) {
+                    c.switchUser(v.substring(4));
+                    if (view == Mode.admin) onView(Mode.fan);
+                  } else if (v.startsWith('adm:')) {
+                    c.switchAdmin(v.substring(4));
+                    if (view == Mode.fan) onView(Mode.admin);
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem<String>(enabled: false, height: 28, child: Text('ファンアプリのユーザー', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800))),
+                  for (final p in s.profiles)
+                    PopupMenuItem<String>(
+                      value: 'fan:${p.id}',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(p.id == s.me ? Icons.radio_button_checked : Icons.radio_button_off, size: 18),
+                        title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('${p.label}　${p.id}', style: const TextStyle(fontSize: 11)),
+                      ),
+                    ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem<String>(enabled: false, height: 28, child: Text('管理Webのアカウント', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800))),
+                  for (final a in s.accounts)
+                    PopupMenuItem<String>(
+                      value: 'adm:${a.email}',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(c.admin?.email == a.email ? Icons.radio_button_checked : Icons.radio_button_off, size: 18),
+                        title: Text(a.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('${a.role}　${a.email}', style: const TextStyle(fontSize: 11)),
+                      ),
+                    ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: const Color(0xFF221B33), borderRadius: BorderRadius.circular(99)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(adminMode ? Icons.badge_outlined : Icons.person_rounded, size: 15, color: Colors.white70),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(who, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+                    const Icon(Icons.arrow_drop_down, size: 18, color: Colors.white70),
+                  ]),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // アプリ／管理Webの切替
+            _Seg(
+              value: view,
+              items: [
+                const MapEntry(Mode.fan, 'アプリ'),
+                const MapEntry(Mode.admin, '管理'),
+                if (wide) const MapEntry(Mode.both, '並べる'),
+              ],
+              onChanged: onView,
+            ),
+            const Spacer(),
+            // シナリオ操作（現在時刻つき）
+            InkWell(
+              borderRadius: BorderRadius.circular(99),
+              onTap: onScenario,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(border: Border.all(color: const Color(0xFF3B2E68)), borderRadius: BorderRadius.circular(99)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (s.atVenue != null) const Padding(padding: EdgeInsets.only(right: 2), child: Icon(Icons.place, size: 13, color: _accent)),
+                  Text(wide ? fmtDateTime(s.now) : '${s.now.month}/${s.now.day} ${fmtTime(s.now)}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, fontFeatures: St.tab)),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.tune_rounded, size: 16, color: _accent),
+                  if (wide) const Text(' シナリオ操作', style: TextStyle(color: _accent, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ]),
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+class _Seg extends StatelessWidget {
+  const _Seg({required this.value, required this.items, required this.onChanged});
+  final Mode value;
+  final List<MapEntry<Mode, String>> items;
+  final ValueChanged<Mode> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(color: const Color(0xFF221B33), borderRadius: BorderRadius.circular(99)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final e in items)
+          GestureDetector(
+            onTap: () => onChanged(e.key),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: value == e.key ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(99)),
+              child: Text(e.value,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: value == e.key ? const Color(0xFF14121C) : Colors.white70)),
+            ),
+          ),
+      ]),
+    );
   }
 }
 
@@ -174,92 +303,12 @@ class _PhoneFrame extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF0B0A10),
-        borderRadius: BorderRadius.circular(44),
-        boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 16))],
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(46),
+        border: Border.all(color: const Color(0xFF2B2440), width: 2),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 40, offset: Offset(0, 18))],
       ),
-      child: ClipRRect(borderRadius: BorderRadius.circular(34), child: child),
-    );
-  }
-}
-
-class _MockBar extends StatelessWidget {
-  const _MockBar({required this.c});
-  final AppController c;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: c,
-      builder: (context, _) => Container(
-        width: double.infinity,
-        color: _ink,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(color: _accent, borderRadius: BorderRadius.circular(6)),
-            child: const Text('モック版', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)),
-          ),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text('架空の団体・架空データのみ・実在の個人情報は入力禁止',
-                style: TextStyle(color: Colors.white70, fontSize: 11), overflow: TextOverflow.ellipsis),
-          ),
-          if (c.s.atVenue != null) ...[
-            const Icon(Icons.place, size: 13, color: Color(0xFFFFC857)),
-            const SizedBox(width: 2),
-            const Text('会場', style: TextStyle(color: Color(0xFFFFC857), fontSize: 11, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 8),
-          ],
-          Text('現在 ${fmtDateTime(c.s.now)}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-        ]),
-      ),
-    );
-  }
-}
-
-/// ファンアプリ／管理Web／操作パネルの切替（狭い画面のみ）
-class _ModeTabs extends StatelessWidget {
-  const _ModeTabs({required this.index, required this.onChanged});
-  final int index;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    const icons = [Icons.phone_iphone, Icons.space_dashboard_outlined, Icons.tune];
-    const labels = ['ファンアプリ', '管理Web', '操作パネル'];
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: dark ? const Color(0xFF221E2E) : const Color(0xFFE5E3EE), borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        for (var i = 0; i < 3; i++)
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                height: 38,
-                decoration: BoxDecoration(
-                  color: index == i ? (dark ? const Color(0xFF353046) : Colors.white) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: index == i ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2))] : null,
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icons[i], size: 16, color: index == i ? _accent : Colors.grey),
-                    const SizedBox(width: 6),
-                    Text(labels[i],
-                        style: TextStyle(fontSize: 13, fontWeight: index == i ? FontWeight.w700 : FontWeight.w500, color: index == i ? null : Colors.grey)),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-      ]),
+      child: ClipRRect(borderRadius: BorderRadius.circular(36), child: child),
     );
   }
 }
@@ -272,41 +321,41 @@ class _PushCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = n.tenantId == null ? _accent : tenantColor(c.s, n.tenantId!);
+    final color = n.tenantId == null ? _accent : Color(tenantById(c.s, n.tenantId!).color);
     return Material(
-      elevation: 10,
-      shadowColor: Colors.black38,
-      borderRadius: BorderRadius.circular(18),
-      color: Theme.of(context).colorScheme.surface,
+      elevation: 12,
+      shadowColor: Colors.black54,
+      borderRadius: BorderRadius.circular(20),
+      color: const Color(0xF2F7F4FB),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(gradient: const LinearGradient(colors: [_accent, Color(0xFFFF4F8B)]), borderRadius: BorderRadius.circular(9)),
-              child: const Icon(Icons.confirmation_number, color: Colors.white, size: 20),
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(color: St.night, borderRadius: BorderRadius.circular(10)),
+              child: Icon(noticeIcon(n.kind), color: _accent, size: 20),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  const Text('STAGEPASS', style: TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w700)),
+                  const Text('STAGEPASS', style: TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.w800)),
                   const SizedBox(width: 6),
                   if (n.tenantId != null)
                     Flexible(
                       child: Text(tenantById(c.s, n.tenantId!).name,
-                          style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                          style: TextStyle(fontSize: 11, color: Color.lerp(color, Colors.black, .2), fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
                     ),
                   const Spacer(),
-                  const Text('今', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                  const Text('今', style: TextStyle(fontSize: 11, color: Colors.black54)),
                 ]),
                 const SizedBox(height: 2),
-                Text(n.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
-                Text(n.body, style: const TextStyle(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text(n.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF14121C))),
+                Text(n.body, style: const TextStyle(fontSize: 12.5, color: Color(0xFF3A3448)), maxLines: 2, overflow: TextOverflow.ellipsis),
               ]),
             ),
           ]),

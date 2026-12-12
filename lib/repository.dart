@@ -6,7 +6,7 @@ import 'models.dart';
 
 /// データの保存先を差し替えるためのアダプタ。
 /// モック：LocalRepository（端末内に保存。実際のサーバーには接続しない）
-/// 本番：APPBOX の会員・配信・クーポン機能と、新規開発するマイクロサービス（参戦記録・事前注文）の API に差し替える。
+/// 本番：APPBOX の会員・配信・クーポン機能と、新規開発するマイクロサービス（参戦記録・取り置き予約）の API に差し替える。
 abstract class StateRepository {
   Future<AppState?> load();
   Future<void> save(AppState s);

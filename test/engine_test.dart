@@ -4,6 +4,7 @@ import 'package:stagepass/models.dart';
 
 // 業務ロジックのうち、自動で確かめられるもの
 void main() {
+  more();
   test('参戦回数でランクが決まる', () {
     expect(rankOf(0), 'ブロンズ');
     expect(rankOf(3), 'シルバー');
@@ -15,12 +16,12 @@ void main() {
 
   test('模擬データ：本人は2団体の会員で、チケットを2枚持つ', () {
     final s = seedState();
-    expect(s.fans.where((f) => f.id == AppState.me).length, 2);
-    expect(s.tickets.where((t) => t.fanId == AppState.me).length, 2);
-    expect(fanOf(s, AppState.me, 't1')!.visits, 4);
+    expect(s.fans.where((f) => f.id == 'F0001').length, 2);
+    expect(s.tickets.where((t) => t.fanId == 'F0001').length, 2);
+    expect(fanOf(s, 'F0001', 't1')!.visits, 4);
   });
 
-  test('事前注文：在庫と受取枠が減り、満員の枠は選べない', () {
+  test('取り置き予約：在庫と受取枠が減り、満員の枠は選べない', () {
     final s = seedState();
     final sl = slotsOf(s, 's1').first;
     final before = sl.taken;
@@ -52,16 +53,16 @@ void main() {
     expect(checkinBlock(s, sh), isNotNull); // 会場の外
     s.atVenue = sh.venueId;
     expect(checkinBlock(s, sh), isNull);
-    recordAttend(s, AppState.me, sh, '会場チェックイン');
-    expect(fanOf(s, AppState.me, 't1')!.visits, 5);
+    recordAttend(s, 'F0001', sh, '会場チェックイン');
+    expect(fanOf(s, 'F0001', 't1')!.visits, 5);
     expect(checkinBlock(s, sh), isNotNull); // 二重チェックインはできない
   });
 
   test('ランクが上がると特典クーポンが届く', () {
     final s = seedState();
-    final f = fanOf(s, AppState.me, 't1')!..visits = 5;
+    final f = fanOf(s, 'F0001', 't1')!..visits = 5;
     final n = s.coupons.length;
-    final ns = recordAttend(s, AppState.me, showById(s, 's1'), '入場QR');
+    final ns = recordAttend(s, 'F0001', showById(s, 's1'), '入場QR');
     expect(f.visits, 6);
     expect(s.coupons.length, n + 1);
     expect(ns.any((x) => x.kind == 'coupon'), isTrue);
@@ -79,7 +80,7 @@ void main() {
     s.now = sh.start.subtract(const Duration(hours: 3));
     final b = automations(s);
     expect(b.any((x) => x.kind == 'goods'), isTrue);
-    expect(s.orders.where((o) => o.fanId == AppState.me).first.status, '受取可能');
+    expect(s.orders.where((o) => o.fanId == 'F0001').first.status, '受取可能');
   });
 
   test('配信の対象人数と、本人への到着', () {
@@ -90,6 +91,72 @@ void main() {
     final ns = sendCampaign(s, 't1', 'all', 'テスト', '本文', 10, 'テスト');
     expect(ns.length, 1);
     expect(myCoupons(s, tenantId: 't1').length, 2);
+  });
+}
+
+void more() {
+  test('チケットはアプリで売らず、受付番号で登録する', () {
+    final s = seedState();
+    expect(() => registerTicket(s, 's2', 'ab'), throwsA(isA<String>()));
+    final t = registerTicket(s, 's2', 'pg-1234567');
+    expect(t.code, 'PG-1234567');
+    expect(myTicket(s, 's2'), isNotNull);
+    expect(() => registerTicket(s, 's3', 'PG-1234567'), throwsA(isA<String>()));
+  });
+
+  test('取り置きの支払いは会場：受け渡しで購入額とポイントが増える', () {
+    final s = seedState();
+    final f = fanOf(s, 'F0001', 't1')!;
+    final spend = f.spend;
+    final pts = myPoints(s);
+    final o = placeOrder(s, 's1', slotsOf(s, 's1').last.id, {'g12': 1}, null);
+    expect(f.spend, spend);
+    o.status = '受取可能';
+    pickup(s, o.id, 'テスト');
+    expect(f.spend, spend + 2500);
+    expect(myPoints(s), pts + 30);
+  });
+
+  test('推しチェックは1日1回、いいねのポイントは1日3回まで', () {
+    final s = seedState();
+    final p0 = myPoints(s);
+    expect(dailyCheck(s), isTrue);
+    expect(dailyCheck(s), isFalse);
+    for (final p in s.posts.take(5)) {
+      likePost(s, p.id);
+    }
+    expect(myPoints(s), p0 + 10 + 6);
+    expect(checkStreak(s), 7);
+  });
+
+  test('レターにハートが返ると本人に通知が届く', () {
+    final s = seedState();
+    final l = sendLetter(s, 't1', 'ひより', 'いつも応援しています！', 1);
+    final ns = heartLetter(s, l.id, 'テスト');
+    expect(ns.single.kind, 'letter');
+    expect(() => sendLetter(s, 't1', 'ひより', 'abc', 0), throwsA(isA<String>()));
+  });
+
+  test('特典：ポイントが足りないと応募できず、すぐもらえる特典はその場で受け取り', () {
+    final s = seedState();
+    expect(() => enterReward(s, 'R2', 5), throwsA(isA<String>()));
+    enterReward(s, 'R3', 1);
+    expect(iWon(s, s.rewards.firstWhere((r) => r.id == 'R3')), isTrue);
+    enterReward(s, 'R1', 1);
+    final ns = drawReward(s, 'R1', 'テスト');
+    expect(ns.length, 1);
+  });
+
+  test('ユーザーを切り替えると、見える状態が変わる', () {
+    final s = seedState();
+    s.me = 'F0003';
+    expect(s.loggedIn, isTrue);
+    expect(s.follows, ['t3', 't4']);
+    expect(fanOf(s, s.me, 't3')!.visits, 11);
+    expect(myPoints(s), greaterThan(1000));
+    s.me = 'F0002';
+    expect(s.agreed, isFalse);
+    expect(myAttends(s), isEmpty);
   });
 }
 

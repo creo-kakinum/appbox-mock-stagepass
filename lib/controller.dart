@@ -56,8 +56,8 @@ class AppController extends ChangeNotifier {
   /// 会員番号（または F0001）とパスワード 0000 でログイン
   String? login(String id, String pw) {
     final v = id.trim().toUpperCase();
-    final ok = v == AppState.me || s.fans.any((f) => f.id == AppState.me && f.memberNo == v);
-    if (!ok) return '会員番号が見つかりません（モックは F0001 / LN-204817）';
+    final ok = v == s.me || s.fans.any((f) => f.id == s.me && f.memberNo == v);
+    if (!ok) return '会員番号が見つかりません（モックは ${s.me}）';
     if (pw != '0000') return 'パスワードが違います（モックは 0000）';
     s.loggedIn = true;
     e.log(s, s.myName, 'ファンアプリにログイン');
@@ -77,15 +77,31 @@ class AppController extends ChangeNotifier {
     _commit();
   }
 
+  /// モックのユーザー切替（ファン）
+  void switchUser(String id) {
+    s.me = id;
+    fanTab = 0;
+    e.automations(s);
+    _commit();
+    say('${s.myName}さんに切り替えました');
+  }
+
+  /// モックのユーザー切替（管理Web）。ログイン画面を省いて切り替える
+  void switchAdmin(String email) {
+    adminLogin(email, 'demo1234');
+    say('${admin?.name}に切り替えました');
+  }
+
   void openTab(int i) {
     fanTab = i;
     notifyListeners();
   }
 
-  Ticket buyTicket(String showId) {
-    final t = e.buyTicket(s, showId);
+  /// プレイガイドで買ったチケットを受付番号で登録（失敗したときは理由の文字列を投げる）
+  Ticket registerTicket(String showId, String code) {
+    final t = e.registerTicket(s, showId, code);
     final sh = e.showById(s, showId);
-    final n = e.notify(s, sh.tenantId, 'チケットのご購入ありがとうございます', '「${sh.title}」${e.fmtDateTime(sh.start)}開演。電子チケットはアプリの「公演」から表示できます。', kind: 'info');
+    final n = e.notify(s, sh.tenantId, 'チケットを登録しました', '「${sh.title}」${e.fmtDateTime(sh.start)}開演。当日はアプリの電子チケットで入場できます。', kind: 'info');
     _commit([n]);
     return t;
   }
@@ -95,7 +111,7 @@ class AppController extends ChangeNotifier {
     final o = e.placeOrder(s, showId, slotId, qty, couponId);
     final sl = e.slotById(s, slotId);
     final sh = e.showById(s, showId);
-    final n = e.notify(s, sh.tenantId, '事前注文を受け付けました', '${e.fmtDate(sl.start)} ${e.fmtTime(sl.start)}〜${e.fmtTime(sl.end)} に受け取れます。準備ができたらお知らせします。',
+    final n = e.notify(s, sh.tenantId, '取り置き予約を受け付けました', '${e.fmtDate(sl.start)} ${e.fmtTime(sl.start)}〜${e.fmtTime(sl.end)} に受け取れます。お支払いは会場で。準備ができたらお知らせします。',
         kind: 'goods');
     _commit([n]);
     return o;
@@ -104,7 +120,7 @@ class AppController extends ChangeNotifier {
   void cancelOrder(String id) {
     e.cancelOrder(s, id);
     _commit();
-    say('事前注文を取り消しました');
+    say('取り置き予約を取り消しました');
   }
 
   void checkin(String showId) {
@@ -114,9 +130,44 @@ class AppController extends ChangeNotifier {
       say(why);
       return;
     }
-    final ns = e.recordAttend(s, AppState.me, sh, '会場チェックイン');
+    final ns = e.recordAttend(s, s.me, sh, '会場チェックイン');
     _commit(ns);
   }
+
+  bool dailyCheck() {
+    final ok = e.dailyCheck(s);
+    _commit();
+    return ok;
+  }
+
+  void like(String postId) {
+    e.likePost(s, postId);
+    _commit();
+  }
+
+  /// 失敗したときは理由の文字列を投げる
+  void sendLetter(String tenantId, String to, String body, int paper) {
+    e.sendLetter(s, tenantId, to, body, paper);
+    _commit();
+  }
+
+  void saveMemo(String attendId, int rating, String best, String memo) {
+    e.saveMemo(s, attendId, rating, best, memo);
+    _commit();
+  }
+
+  /// 失敗したときは理由の文字列を投げる
+  void enterReward(String rewardId, int n) {
+    e.enterReward(s, rewardId, n);
+    _commit();
+  }
+
+  void cheer(int n) {
+    s.cheers += n;
+    notifyListeners();
+  }
+
+  void saveCheers() => repo.save(s);
 
   void readNotice(String id) {
     for (final n in s.notices) {
@@ -167,8 +218,8 @@ class AppController extends ChangeNotifier {
     if (t == null) return 'ファンアプリの本人はこの公演のチケットを持っていません';
     if (t.used) return 'このチケットは入場済みです';
     if (!e.entryOpen(s, sh)) return '入場受付の時間外です（開演3時間前から）';
-    final f = e.fanOf(s, AppState.me, sh.tenantId);
-    final ns = e.recordAttend(s, AppState.me, sh, '入場QR');
+    final f = e.fanOf(s, s.me, sh.tenantId);
+    final ns = e.recordAttend(s, s.me, sh, '入場QR');
     e.log(s, who, '入場QR読み取り ${s.myName}');
     _commit(ns);
     return '${s.myName}さん 入場OK（通算${f?.visits ?? 1}回目・${e.rankOf(f?.visits ?? 1)}）';
@@ -195,17 +246,35 @@ class AppController extends ChangeNotifier {
     }
     final o = s.orders.firstWhere((x) => x.id == orderId);
     final ns = <Notice>[];
-    if (o.fanId == AppState.me) {
-      ns.add(e.notify(s, e.showById(s, o.showId).tenantId, 'グッズをお受け取りいただきました', 'ご注文 ${o.id}（${o.items}点）の受け取りが完了しました。', kind: 'goods'));
+    if (o.fanId == s.me) {
+      ns.add(e.notify(s, e.showById(s, o.showId).tenantId, 'グッズをお受け取りいただきました', '取り置き ${o.id}（${o.items}点・${e.yen(o.total)}）の受け取りが完了しました。推しポイント+30', kind: 'goods'));
     }
     _commit(ns);
-    return '受け渡し完了（${o.items}点）';
+    return '受け渡し・会計完了（${o.items}点 ${e.yen(o.total)}）';
   }
 
   int sendCampaign(String tenantId, String seg, String title, String body, int couponPercent) {
     final ns = e.sendCampaign(s, tenantId, seg, title, body, couponPercent, who);
     _commit(ns);
     return s.campaigns.last.reach;
+  }
+
+  void heartLetter(String id) {
+    final ns = e.heartLetter(s, id, who);
+    _commit(ns);
+    say('ハートを送りました');
+  }
+
+  void addPost(String tenantId, String author, String body, int art) {
+    final ns = e.addPost(s, tenantId, author, body, art, who);
+    _commit(ns);
+    say('タイムラインに投稿しました');
+  }
+
+  void drawReward(String id) {
+    final ns = e.drawReward(s, id, who);
+    _commit(ns);
+    say('抽選しました。応募者に結果を通知しました');
   }
 
   void saveProduct(Product p, int price, int stock) {
@@ -240,12 +309,20 @@ class AppController extends ChangeNotifier {
     _commit(ns);
   }
 
+  /// 開演時刻まで進める（応援モードを試せる）
+  void jumpStart(String showId) {
+    final sh = e.showById(s, showId);
+    if (sh.start.isAfter(s.now)) s.now = sh.start;
+    final ns = e.automations(s);
+    _commit(ns);
+  }
+
   void arrive(String venueId) {
     s.atVenue = venueId;
     final ns = <Notice>[];
     for (final sh in e.upcoming(s, s.follows)) {
       if (sh.venueId == venueId && e.checkinBlock(s, sh) == null) {
-        final k = 'arrive:${sh.id}';
+        final k = 'arrive:${s.me}:${sh.id}';
         if (!s.sent.contains(k)) {
           s.sent.add(k);
           ns.add(e.notify(s, sh.tenantId, '会場に到着しました', 'アプリを開いてチェックインすると「${sh.title}」の参戦カードがもらえます。', kind: 'attend'));
@@ -263,9 +340,9 @@ class AppController extends ChangeNotifier {
 
   void rush(String showId) {
     final n = e.simulateRush(s, showId);
-    e.log(s, '操作パネル', 'ほかのファンの事前注文 $n件');
+    e.log(s, '操作パネル', 'ほかのファンの取り置き予約 $n件');
     _commit();
-    say('ほかのファンの事前注文が$n件入りました');
+    say('ほかのファンの取り置き予約が$n件入りました');
   }
 
   void firstLaunch() {

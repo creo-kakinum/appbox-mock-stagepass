@@ -94,7 +94,7 @@ class TenantMark extends StatelessWidget {
   }
 }
 
-/// 処理中の演出（決済・読み取りなど。実際の処理はしない）
+/// 処理中の演出（照会・読み取りなど。実際の処理はしない）
 Future<void> showProgress(BuildContext context, String label, {int ms = 1200}) async {
   showDialog<void>(
     context: context,

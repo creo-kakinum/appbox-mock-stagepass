@@ -8,7 +8,16 @@ List<T> _list<T>(dynamic v, T Function(Map<String, dynamic>) f) =>
 
 /// 参加団体（テナント）。1つのアプリを複数の事務所・劇団・ライブハウスで共有する
 class Tenant {
-  Tenant({required this.id, required this.name, required this.kind, required this.color, required this.catchCopy, required this.plan, this.fanPrefix = 'F'});
+  Tenant({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.color,
+    required this.catchCopy,
+    required this.plan,
+    this.fanPrefix = 'F',
+    this.members = const [],
+  });
   final String id;
   String name;
   final String kind; // アイドル / 劇団 / バンド / ライブハウス
@@ -16,8 +25,18 @@ class Tenant {
   String catchCopy;
   String plan; // ライト / スタンダード
   final String fanPrefix;
+  final List<Member> members; // 投稿者・ペンライトの色
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'kind': kind, 'color': color, 'catchCopy': catchCopy, 'plan': plan, 'fanPrefix': fanPrefix};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'color': color,
+        'catchCopy': catchCopy,
+        'plan': plan,
+        'fanPrefix': fanPrefix,
+        'members': members.map((m) => m.toJson()).toList(),
+      };
   factory Tenant.fromJson(Map<String, dynamic> j) => Tenant(
       id: j['id'] as String,
       name: j['name'] as String,
@@ -25,7 +44,18 @@ class Tenant {
       color: j['color'] as int,
       catchCopy: j['catchCopy'] as String,
       plan: j['plan'] as String,
-      fanPrefix: (j['fanPrefix'] as String?) ?? 'F');
+      fanPrefix: (j['fanPrefix'] as String?) ?? 'F',
+      members: _list(j['members'], Member.fromJson));
+}
+
+/// メンバー（架空）
+class Member {
+  const Member({required this.name, required this.color, this.part = ''});
+  final String name;
+  final int color;
+  final String part; // 担当（ボーカル・座長など）
+  Map<String, dynamic> toJson() => {'name': name, 'color': color, 'part': part};
+  factory Member.fromJson(Map<String, dynamic> j) => Member(name: j['name'] as String, color: j['color'] as int, part: (j['part'] as String?) ?? '');
 }
 
 class Venue {
@@ -121,7 +151,7 @@ class OrderLine {
   factory OrderLine.fromJson(Map<String, dynamic> j) => OrderLine(productId: j['productId'] as String, qty: j['qty'] as int, price: j['price'] as int);
 }
 
-/// グッズの事前注文
+/// グッズの取り置き予約（支払いは会場の受取時）
 class Order {
   Order({
     required this.id,
@@ -177,37 +207,64 @@ class Order {
       pickedAt: _dn(j['pickedAt']));
 }
 
-/// 電子チケット
+/// 電子チケット（購入は公式プレイガイド。アプリには受付番号で登録する）
 class Ticket {
-  Ticket({required this.id, required this.fanId, required this.showId, required this.seat, required this.boughtAt, this.used = false});
+  Ticket({required this.id, required this.fanId, required this.showId, required this.seat, required this.boughtAt, this.used = false, this.code = ''});
   final String id;
   final String fanId;
   final String showId;
   final String seat;
-  final DateTime boughtAt;
+  final DateTime boughtAt; // アプリに登録した日時
   bool used;
-  Map<String, dynamic> toJson() => {'id': id, 'fanId': fanId, 'showId': showId, 'seat': seat, 'boughtAt': boughtAt.toIso8601String(), 'used': used};
+  final String code; // プレイガイドの受付番号
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'fanId': fanId, 'showId': showId, 'seat': seat, 'boughtAt': boughtAt.toIso8601String(), 'used': used, 'code': code};
   factory Ticket.fromJson(Map<String, dynamic> j) => Ticket(
       id: j['id'] as String,
       fanId: j['fanId'] as String,
       showId: j['showId'] as String,
       seat: j['seat'] as String,
       boughtAt: _d(j['boughtAt']),
-      used: (j['used'] as bool?) ?? false);
+      used: (j['used'] as bool?) ?? false,
+      code: (j['code'] as String?) ?? '');
 }
 
 /// 参戦記録（デジタル参戦カード）
 class Attend {
-  Attend({required this.id, required this.fanId, required this.showId, required this.tenantId, required this.at, required this.nth, required this.how});
+  Attend({
+    required this.id,
+    required this.fanId,
+    required this.showId,
+    required this.tenantId,
+    required this.at,
+    required this.nth,
+    required this.how,
+    this.rating = 0,
+    this.best = '',
+    this.memo = '',
+  });
   final String id;
   final String fanId;
   final String showId;
   final String tenantId;
   final DateTime at;
   final int nth; // その団体で通算何回目か
-  final String how; // 入場QR / 会場チェックイン / 過去の記録
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'fanId': fanId, 'showId': showId, 'tenantId': tenantId, 'at': at.toIso8601String(), 'nth': nth, 'how': how};
+  final String how; // 入場QR / 会場チェックイン
+  int rating; // 参戦メモ：満足度 0〜5
+  String best; // いちばん良かった曲・場面
+  String memo;
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fanId': fanId,
+        'showId': showId,
+        'tenantId': tenantId,
+        'at': at.toIso8601String(),
+        'nth': nth,
+        'how': how,
+        'rating': rating,
+        'best': best,
+        'memo': memo
+      };
   factory Attend.fromJson(Map<String, dynamic> j) => Attend(
       id: j['id'] as String,
       fanId: j['fanId'] as String,
@@ -215,7 +272,10 @@ class Attend {
       tenantId: j['tenantId'] as String,
       at: _d(j['at']),
       nth: j['nth'] as int,
-      how: j['how'] as String);
+      how: j['how'] as String,
+      rating: (j['rating'] as int?) ?? 0,
+      best: (j['best'] as String?) ?? '',
+      memo: (j['memo'] as String?) ?? '');
 }
 
 class Coupon {
@@ -398,6 +458,195 @@ class LogEntry {
   factory LogEntry.fromJson(Map<String, dynamic> j) => LogEntry(at: _d(j['at']), who: j['who'] as String, what: j['what'] as String);
 }
 
+/// 推しのタイムライン投稿（団体・メンバーが投稿）
+class Post {
+  Post({required this.id, required this.tenantId, required this.author, required this.body, required this.at, required this.likes, List<String>? likedBy, this.art = 0})
+      : likedBy = likedBy ?? [];
+  final String id;
+  final String tenantId;
+  final String author;
+  final String body;
+  final DateTime at;
+  int likes;
+  final List<String> likedBy; // いいねしたモックユーザー
+  final int art; // 画像の代わりに出す図柄の番号（0は文字だけ）
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'tenantId': tenantId, 'author': author, 'body': body, 'at': at.toIso8601String(), 'likes': likes, 'likedBy': likedBy, 'art': art};
+  factory Post.fromJson(Map<String, dynamic> j) => Post(
+      id: j['id'] as String,
+      tenantId: j['tenantId'] as String,
+      author: j['author'] as String,
+      body: j['body'] as String,
+      at: _d(j['at']),
+      likes: j['likes'] as int,
+      likedBy: ((j['likedBy'] as List?) ?? const []).map((e) => e as String).toList(),
+      art: (j['art'] as int?) ?? 0);
+}
+
+/// 応援レター（ファン → メンバー）
+class Letter {
+  Letter({
+    required this.id,
+    required this.fanId,
+    required this.fanName,
+    required this.tenantId,
+    required this.to,
+    required this.body,
+    required this.paper,
+    required this.at,
+    this.heartAt,
+  });
+  final String id;
+  final String fanId;
+  final String fanName;
+  final String tenantId;
+  final String to; // 宛先のメンバー名（団体全体なら団体名）
+  final String body;
+  final int paper; // 便せんの色の番号
+  final DateTime at;
+  DateTime? heartAt; // メンバーが「読んだよ」を返した日時
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fanId': fanId,
+        'fanName': fanName,
+        'tenantId': tenantId,
+        'to': to,
+        'body': body,
+        'paper': paper,
+        'at': at.toIso8601String(),
+        'heartAt': heartAt?.toIso8601String()
+      };
+  factory Letter.fromJson(Map<String, dynamic> j) => Letter(
+      id: j['id'] as String,
+      fanId: j['fanId'] as String,
+      fanName: j['fanName'] as String,
+      tenantId: j['tenantId'] as String,
+      to: j['to'] as String,
+      body: j['body'] as String,
+      paper: j['paper'] as int,
+      at: _d(j['at']),
+      heartAt: _dn(j['heartAt']));
+}
+
+/// 推しポイントの増減
+class PointTx {
+  PointTx({required this.fanId, required this.at, required this.pts, required this.why});
+  final String fanId;
+  final DateTime at;
+  final int pts;
+  final String why;
+  Map<String, dynamic> toJson() => {'fanId': fanId, 'at': at.toIso8601String(), 'pts': pts, 'why': why};
+  factory PointTx.fromJson(Map<String, dynamic> j) =>
+      PointTx(fanId: j['fanId'] as String, at: _d(j['at']), pts: j['pts'] as int, why: j['why'] as String);
+}
+
+/// ポイントで応募できる特典
+class Reward {
+  Reward({
+    required this.id,
+    required this.tenantId,
+    required this.title,
+    required this.detail,
+    required this.cost,
+    required this.instant,
+    required this.winners,
+    required this.entries,
+    required this.deadline,
+    Map<String, int>? entriesBy,
+    List<String>? wonBy,
+    this.drawn = false,
+    this.icon = 'gift',
+  })  : entriesBy = entriesBy ?? {},
+        wonBy = wonBy ?? [];
+  final String id;
+  final String tenantId;
+  final String title;
+  final String detail;
+  final int cost; // 1口あたりのポイント
+  final bool instant; // true：すぐもらえる（壁紙など） false：抽選
+  final int winners;
+  int entries; // ほかのファンを含めた応募口数
+  final DateTime deadline;
+  final Map<String, int> entriesBy; // モックユーザーごとの応募口数
+  final List<String> wonBy; // 当選（受け取り）したモックユーザー
+  bool drawn;
+  final String icon;
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tenantId': tenantId,
+        'title': title,
+        'detail': detail,
+        'cost': cost,
+        'instant': instant,
+        'winners': winners,
+        'entries': entries,
+        'deadline': deadline.toIso8601String(),
+        'entriesBy': entriesBy,
+        'wonBy': wonBy,
+        'drawn': drawn,
+        'icon': icon
+      };
+  factory Reward.fromJson(Map<String, dynamic> j) => Reward(
+      id: j['id'] as String,
+      tenantId: j['tenantId'] as String,
+      title: j['title'] as String,
+      detail: j['detail'] as String,
+      cost: j['cost'] as int,
+      instant: j['instant'] as bool,
+      winners: j['winners'] as int,
+      entries: j['entries'] as int,
+      deadline: _d(j['deadline']),
+      entriesBy: ((j['entriesBy'] as Map?) ?? const {}).map((k, v) => MapEntry(k as String, v as int)),
+      wonBy: ((j['wonBy'] as List?) ?? const []).map((e) => e as String).toList(),
+      drawn: (j['drawn'] as bool?) ?? false,
+      icon: (j['icon'] as String?) ?? 'gift');
+}
+
+/// モックで切り替えられるファンユーザー（端末ごとの状態もここに持つ）
+class UserProfile {
+  UserProfile({
+    required this.id,
+    required this.name,
+    required this.label,
+    List<String>? follows,
+    this.agreed = false,
+    this.notif = false,
+    this.loggedIn = false,
+    this.lastCheck,
+    this.cheers = 0,
+  }) : follows = follows ?? [];
+  final String id;
+  final String name;
+  final String label; // 常連ファン など
+  List<String> follows;
+  bool agreed;
+  bool notif;
+  bool loggedIn;
+  String? lastCheck;
+  int cheers;
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'label': label,
+        'follows': follows,
+        'agreed': agreed,
+        'notif': notif,
+        'loggedIn': loggedIn,
+        'lastCheck': lastCheck,
+        'cheers': cheers
+      };
+  factory UserProfile.fromJson(Map<String, dynamic> j) => UserProfile(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      label: j['label'] as String,
+      follows: ((j['follows'] as List?) ?? const []).map((e) => e as String).toList(),
+      agreed: (j['agreed'] as bool?) ?? false,
+      notif: (j['notif'] as bool?) ?? false,
+      loggedIn: (j['loggedIn'] as bool?) ?? false,
+      lastCheck: j['lastCheck'] as String?,
+      cheers: (j['cheers'] as int?) ?? 0);
+}
+
 /// アプリ全体の状態
 class AppState {
   AppState({
@@ -417,17 +666,17 @@ class AppState {
     required this.accounts,
     required this.logs,
     required this.sent,
-    this.myName = 'ほしの みく',
-    this.follows = const [],
-    this.agreed = false,
-    this.notif = false,
-    this.loggedIn = false,
+    required this.posts,
+    required this.letters,
+    required this.points,
+    required this.rewards,
+    required this.profiles,
+    this.me = 'F0001',
     this.atVenue,
     this.seq = 1000,
   });
 
-  static const version = 1;
-  static const me = 'F0001';
+  static const version = 3;
 
   DateTime now;
   final List<Tenant> tenants;
@@ -445,13 +694,28 @@ class AppState {
   final List<Account> accounts;
   final List<LogEntry> logs;
   final List<String> sent; // 自動通知を二重に送らないための記録
+  final List<Post> posts;
+  final List<Letter> letters;
+  final List<PointTx> points;
+  final List<Reward> rewards;
+  final List<UserProfile> profiles;
 
-  // ファンアプリを操作している本人
-  String myName;
-  List<String> follows; // 推し（フォロー中の団体）
-  bool agreed;
-  bool notif;
-  bool loggedIn;
+  // ファンアプリを操作している本人（モックのユーザー切替で変わる）
+  String me;
+  UserProfile get cur => profiles.firstWhere((p) => p.id == me);
+  String get myName => cur.name;
+  List<String> get follows => cur.follows; // 推し（フォロー中の団体）
+  set follows(List<String> v) => cur.follows = v;
+  bool get agreed => cur.agreed;
+  set agreed(bool v) => cur.agreed = v;
+  bool get notif => cur.notif;
+  set notif(bool v) => cur.notif = v;
+  bool get loggedIn => cur.loggedIn;
+  set loggedIn(bool v) => cur.loggedIn = v;
+  String? get lastCheck => cur.lastCheck; // 毎日の推しチェックをした日（yyyy-mm-dd）
+  set lastCheck(String? v) => cur.lastCheck = v;
+  int get cheers => cur.cheers; // 応援モードで送った応援の回数
+  set cheers(int v) => cur.cheers = v;
   String? atVenue; // 会場にいる（位置情報のモック）。会場IDか null
   int seq;
 
@@ -478,11 +742,12 @@ class AppState {
         'accounts': accounts.map((e) => e.toJson()).toList(),
         'logs': logs.map((e) => e.toJson()).toList(),
         'sent': sent,
-        'myName': myName,
-        'follows': follows,
-        'agreed': agreed,
-        'notif': notif,
-        'loggedIn': loggedIn,
+        'posts': posts.map((e) => e.toJson()).toList(),
+        'letters': letters.map((e) => e.toJson()).toList(),
+        'points': points.map((e) => e.toJson()).toList(),
+        'rewards': rewards.map((e) => e.toJson()).toList(),
+        'profiles': profiles.map((e) => e.toJson()).toList(),
+        'me': me,
         'atVenue': atVenue,
         'seq': seq,
       };
@@ -504,11 +769,12 @@ class AppState {
         accounts: _list(j['accounts'], Account.fromJson),
         logs: _list(j['logs'], LogEntry.fromJson),
         sent: ((j['sent'] as List?) ?? const []).map((e) => e as String).toList(),
-        myName: (j['myName'] as String?) ?? 'ほしの みく',
-        follows: ((j['follows'] as List?) ?? const []).map((e) => e as String).toList(),
-        agreed: (j['agreed'] as bool?) ?? false,
-        notif: (j['notif'] as bool?) ?? false,
-        loggedIn: (j['loggedIn'] as bool?) ?? false,
+        posts: _list(j['posts'], Post.fromJson),
+        letters: _list(j['letters'], Letter.fromJson),
+        points: _list(j['points'], PointTx.fromJson),
+        rewards: _list(j['rewards'], Reward.fromJson),
+        profiles: _list(j['profiles'], UserProfile.fromJson),
+        me: (j['me'] as String?) ?? 'F0001',
         atVenue: j['atVenue'] as String?,
         seq: (j['seq'] as int?) ?? 1000,
       );
