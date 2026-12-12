@@ -841,13 +841,22 @@ List<Notice> requestAutomations(AppState s) {
   for (final f in s.fans.where((f) => f.id == s.me && s.follows.contains(f.tenantId))) {
     final d = daysLeft(s, f);
     if (d == null) continue;
-    for (final th in [60, 30, 7, 1]) {
-      final k = 'fc:${s.me}:${f.tenantId}:$th:${f.expires!.year}';
-      if (d <= th && d >= 0 && !s.sent.contains(k)) {
-        s.sent.add(k);
-        out.add(notify(s, f.tenantId, 'ファンクラブの有効期限まであと$d日', '${tenantById(s, f.tenantId).name}の会員期限は${fmtDate(f.expires!)}。更新を忘れると、先行抽選に申し込めなくなります。', kind: 'member'));
+    if (d < 0) continue;
+    // いちばん近い区切り（60・30・7・1日前）で1回だけ知らせる
+    int? th;
+    for (final x in [1, 7, 30, 60]) {
+      if (d <= x) {
+        th = x;
         break;
       }
+    }
+    if (th == null) continue;
+    final k = 'fc:${s.me}:${f.tenantId}:$th:${f.expires!.year}';
+    if (!s.sent.contains(k)) {
+      for (final x in [1, 7, 30, 60]) {
+        if (x >= th) s.sent.add('fc:${s.me}:${f.tenantId}:$x:${f.expires!.year}');
+      }
+      out.add(notify(s, f.tenantId, 'ファンクラブの有効期限まであと$d日', '${tenantById(s, f.tenantId).name}の会員期限は${fmtDate(f.expires!)}。更新を忘れると、先行抽選に申し込めなくなります。', kind: 'member'));
     }
   }
   return out;
