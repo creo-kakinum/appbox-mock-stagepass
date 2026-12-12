@@ -366,14 +366,14 @@ class _FanRoot extends StatelessWidget {
   static const _tabs = [
     _Tab(Icons.home_outlined, Icons.home_rounded, 'ホーム'),
     _Tab(Icons.forum_outlined, Icons.forum_rounded, 'タイムライン'),
-    _Tab(Icons.event_outlined, Icons.event_rounded, '公演'),
+    _Tab(Icons.calendar_month_outlined, Icons.calendar_month_rounded, '予定'),
     _Tab(Icons.style_outlined, Icons.style_rounded, '参戦記録'),
     _Tab(Icons.person_outline_rounded, Icons.person_rounded, 'マイページ'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_Home(c: c), _Timeline(c: c), _Shows(c: c), _Records(c: c), _MyPage(c: c)];
+    final pages = [_Home(c: c), _Timeline(c: c), _Plan(c: c), _Records(c: c), _MyPage(c: c)];
     return Scaffold(
       extendBody: true,
       body: SafeArea(bottom: false, child: pages[c.fanTab]),
@@ -488,6 +488,7 @@ class _Home extends StatelessWidget {
         padding: _pad,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (live != null) _LiveBanner(c: c, sh: live),
+          for (final e in myApplies(s).where((e) => e.status == '当選')) Padding(padding: const EdgeInsets.only(top: 12), child: _EntryCard(c: c, e: e)),
           if (today != null) _CheckinCard(c: c, sh: today, why: todayWhy),
           StHead(mine.isEmpty ? '次の現場' : '次の現場まで', action: '公演をさがす', onAction: () => c.openTab(2)),
           if (mine.isEmpty)
@@ -1132,19 +1133,72 @@ class _LetterWriteState extends State<_LetterWrite> {
 
 // ================================================================ 公演・チケット
 
-class _Shows extends StatelessWidget {
-  const _Shows({required this.c});
+/// 予定タブ：カレンダー（公演・当落発表・入金期限・会員期限・受け取り）と、抽選申込の管理
+class _Plan extends StatefulWidget {
+  const _Plan({required this.c});
   final AppController c;
   @override
+  State<_Plan> createState() => _PlanState();
+}
+
+class _PlanState extends State<_Plan> {
+  late DateTime month = DateTime(widget.c.s.now.year, widget.c.s.now.month);
+  late DateTime pick = dayOf(widget.c.s.now);
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c;
     final s = c.s;
     final list = upcoming(s, s.follows);
     final orders = myOrders(s).where((o) => o.status == '準備中' || o.status == '受取可能').toList();
+    final applies = myApplies(s).where((e) => e.status != '入金済').toList();
+    final next = DateTime(month.year, month.month + 1);
+    final evs = calendar(s, month, next);
+    final dayEvs = evs.where((e) => sameDay(e.day, pick)).toList();
     return ListView(padding: EdgeInsets.zero, children: [
-      _Top(c: c, title: '公演', sub: 'フォロー中の推しの、これからの現場'),
+      _Top(c: c, title: '予定', sub: '公演・当落発表・入金期限・会員期限をひとつのカレンダーで'),
       Padding(
         padding: _pad,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const SizedBox(height: 6),
+          Velvet(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 12),
+            child: Column(children: [
+              Row(children: [
+                IconButton(onPressed: () => setState(() => month = DateTime(month.year, month.month - 1)), icon: const Icon(Icons.chevron_left_rounded)),
+                Expanded(child: Text('${month.year}年${month.month}月', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
+                IconButton(onPressed: () => setState(() => month = next), icon: const Icon(Icons.chevron_right_rounded)),
+              ]),
+              Row(children: [
+                for (final w in ['月', '火', '水', '木', '金', '土', '日'])
+                  Expanded(child: Text(w, textAlign: TextAlign.center, style: const TextStyle(color: St.sub, fontSize: 11, fontWeight: FontWeight.w700))),
+              ]),
+              const SizedBox(height: 4),
+              _grid(s, evs),
+            ]),
+          ),
+          Text('${pick.month}月${pick.day}日（${_wd[pick.weekday - 1]}）', style: const TextStyle(fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          if (dayEvs.isEmpty) const Text('この日の予定はありません', style: TextStyle(color: St.sub, fontSize: 13)),
+          for (final e in dayEvs)
+            Velvet(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              onTap: e.showId == null ? null : () => _go(context, _ShowDetail(c: c, showId: e.showId!)),
+              child: Row(children: [
+                Container(width: 4, height: 34, decoration: BoxDecoration(color: Color(e.color), borderRadius: BorderRadius.circular(4))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(e.kind, style: TextStyle(color: Color(e.color), fontWeight: FontWeight.w800, fontSize: 12)),
+                    Text(e.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ]),
+                ),
+                Text(fmtTime(e.day), style: const TextStyle(color: St.sub, fontFeatures: St.tab)),
+              ]),
+            ),
+          StHead('抽選の申込・当落', action: '申込を記録', onAction: () => _pickShowForEntry(context)),
+          if (applies.isEmpty) const Text('プレイガイドで抽選に申し込んだら記録しておくと、当落発表と入金期限をお知らせします。', style: TextStyle(color: St.sub, fontSize: 13)),
+          for (final e in applies) _EntryCard(c: c, e: e),
           if (orders.isNotEmpty) ...[
             const StHead('取り置き中のグッズ'),
             for (final o in orders) _OrderTile(c: c, o: o),
@@ -1161,6 +1215,155 @@ class _Shows extends StatelessWidget {
         ]),
       ),
     ]);
+  }
+
+  Widget _grid(AppState s, List<CalEvent> evs) {
+    final first = DateTime(month.year, month.month, 1);
+    final lead = first.weekday - 1;
+    final days = DateTime(month.year, month.month + 1, 0).day;
+    final cells = <Widget>[];
+    for (var i = 0; i < lead; i++) {
+      cells.add(const SizedBox.shrink());
+    }
+    for (var d = 1; d <= days; d++) {
+      final day = DateTime(month.year, month.month, d);
+      final es = evs.where((e) => sameDay(e.day, day)).toList();
+      final today = sameDay(day, s.now);
+      final on = sameDay(day, pick);
+      final show = es.where((e) => e.kind == '公演').toList();
+      cells.add(GestureDetector(
+        onTap: () => setState(() => pick = day),
+        child: Container(
+          margin: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: on ? St.spot.withValues(alpha: .18) : (show.isNotEmpty ? Color(show.first.color).withValues(alpha: .16) : null),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: on ? St.spot : (today ? St.sub : Colors.transparent)),
+          ),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Text('$d', style: TextStyle(fontWeight: today || show.isNotEmpty ? FontWeight.w900 : FontWeight.w600, color: show.isNotEmpty ? St.text : St.sub, fontFeatures: St.tab)),
+            const SizedBox(height: 2),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (final e in es.take(3))
+                Container(width: 5, height: 5, margin: const EdgeInsets.symmetric(horizontal: 1), decoration: BoxDecoration(color: Color(e.color), shape: BoxShape.circle)),
+            ]),
+          ]),
+        ),
+      ));
+    }
+    return GridView.count(
+      crossAxisCount: 7,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      childAspectRatio: .95,
+      children: cells,
+    );
+  }
+
+  Future<void> _pickShowForEntry(BuildContext context) async {
+    final c = widget.c;
+    final s = c.s;
+    final cands = upcoming(s, s.follows).where((sh) => myTicket(s, sh.id) == null && !s.entries.any((e) => e.fanId == s.me && e.showId == sh.id && e.status != '落選')).toList();
+    if (cands.isEmpty) {
+      c.say('記録できる公演はありません（チケット登録済み・申込済みのものを除く）');
+      return;
+    }
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+        const Text('どの公演の抽選に申し込みましたか？', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+        const SizedBox(height: 10),
+        for (final sh in cands)
+          ListTile(
+            title: Text(sh.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${tenantById(s, sh.tenantId).name}　${fmtDate(sh.start)}', style: const TextStyle(color: St.sub)),
+            onTap: () => Navigator.pop(ctx, sh.id),
+          ),
+      ]),
+    );
+    if (id == null || !context.mounted) return;
+    await _recordEntry(context, c, showById(s, id));
+  }
+}
+
+Future<void> _recordEntry(BuildContext context, AppController c, Show sh) async {
+  final n = await showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('抽選申込を記録'),
+      content: Text('「${sh.title}」\nプレイガイドで申し込んだ枚数を選んでください。当落発表と入金期限をアプリがお知らせします。'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('やめる')),
+        OutlinedButton(onPressed: () => Navigator.pop(ctx, 1), child: const Text('1枚')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, 2), child: const Text('2枚（同行者あり）')),
+      ],
+    ),
+  );
+  if (n == null) return;
+  try {
+    c.addEntry(sh.id, n);
+  } catch (x) {
+    _say(c, x);
+  }
+}
+
+class _EntryCard extends StatelessWidget {
+  const _EntryCard({required this.c, required this.e});
+  final AppController c;
+  final Entry e;
+  @override
+  Widget build(BuildContext context) {
+    final s = c.s;
+    final sh = showById(s, e.showId);
+    final col = e.status == '当選' ? St.spot : (e.status == '抽選中' ? St.sub : St.warn);
+    final left = e.payBy.difference(s.now);
+    return Velvet(
+      glow: e.status == '当選' ? St.spot : null,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tenantById(s, sh.tenantId).name, style: TextStyle(color: tc(s, sh.tenantId), fontSize: 12, fontWeight: FontWeight.w800)),
+              Text(sh.title, style: const TextStyle(fontWeight: FontWeight.w900)),
+              Text('${e.guide}　${e.seats}枚', style: const TextStyle(color: St.sub, fontSize: 12)),
+            ]),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: col.withValues(alpha: .18), borderRadius: BorderRadius.circular(99)),
+            child: Text(e.status, style: TextStyle(color: col, fontWeight: FontWeight.w900, fontSize: 12)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        if (e.status == '抽選中') Text('当落発表 ${fmtDateTime(e.resultAt)}　入金期限 ${fmtDateTime(e.payBy)}', style: const TextStyle(fontSize: 12.5, fontFeatures: St.tab)),
+        if (e.status == '当選') ...[
+          Text('入金期限 ${fmtDateTime(e.payBy)}（あと${left.inDays}日${left.inHours % 24}時間）',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: left.inHours < 24 ? St.warn : St.text, fontFeatures: St.tab)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (ctx) => Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                    child: Text('${e.guide}のマイページで入金します（アプリでは支払いません）。\n入金したら「入金済みにする」を押してください。\n（モックのため移動しません）',
+                        style: const TextStyle(height: 1.8)),
+                  ),
+                ),
+                child: const Text('入金のしかた'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: FilledButton(onPressed: () => c.markPaid(e.id), child: const Text('入金済みにする'))),
+          ]),
+        ],
+        if (e.status == '落選' || e.status == '期限切れ')
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => c.removeEntry(e.id), child: const Text('一覧から消す'))),
+      ]),
+    );
   }
 }
 
@@ -1256,6 +1459,18 @@ class _ShowDetail extends StatelessWidget {
                     TicketStub(c: c, sh: sh),
                     const SizedBox(height: 10),
                     FilledButton.icon(onPressed: () => showTicket(context, c, sh.id), icon: const Icon(Icons.qr_code_2_rounded), label: const Text('電子チケットを表示')),
+                    if (tk.seats > 1) _ShareRow(c: c, tk: tk),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Row(children: [
+                        Icon(Icons.verified_user_outlined, size: 16, color: St.ok),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text('チケットはアカウントに保存されています。機種変更や再インストールをしても、ログインすれば表示できます。',
+                              style: TextStyle(color: St.sub, fontSize: 12)),
+                        ),
+                      ]),
+                    ),
                   ] else if (!ended)
                     Velvet(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1275,12 +1490,47 @@ class _ShowDetail extends StatelessWidget {
                           icon: const Icon(Icons.add_card_rounded),
                           label: const Text('購入済みのチケットを登録'),
                         ),
+                        const SizedBox(height: 8),
+                        Builder(builder: (_) {
+                          Entry? en;
+                          for (final x in myApplies(s)) {
+                            if (x.showId == sh.id && x.status != '落選') en = x;
+                          }
+                          if (en == null) {
+                            return TextButton.icon(
+                              onPressed: () => _recordEntry(context, c, sh),
+                              icon: const Icon(Icons.how_to_vote_outlined, size: 18),
+                              label: const Text('抽選に申し込んだら記録（当落・入金期限をお知らせ）'),
+                            );
+                          }
+                          return _EntryCard(c: c, e: en);
+                        }),
                       ]),
                     )
                   else
                     const Velvet(child: Text('この公演は終了しました', style: TextStyle(color: St.sub))),
+                  if (setlistOpen(s, sh)) _Setlist(sh: sh),
+                  if (!ended && !setlistOpen(s, sh) && sh.setlist.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 14),
+                      child: Text('セットリストは、ネタバレを防ぐため終演後にここで公開されます。', style: TextStyle(color: St.sub, fontSize: 12.5)),
+                    ),
+                  if (tk != null && !ended) _TripCard(c: c, showId: sh.id),
                   if (!ended) ...[
                     const StHead('グッズ'),
+                    if (goodsWait(s, sh) > 0)
+                      Velvet(
+                        child: Row(children: [
+                          const Icon(Icons.groups_rounded, color: St.warn),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('会場物販の待ち時間 約${goodsWait(s, sh)}分', style: const TextStyle(fontWeight: FontWeight.w900)),
+                              const Text('取り置き受取レーンは約3分。売り切れ間近のグッズは下の取り置きで確認できます', style: TextStyle(color: St.sub, fontSize: 12)),
+                            ]),
+                          ),
+                        ]),
+                      ),
                     Velvet(
                       onTap: () => _go(context, _OrderPage(c: c, showId: sh.id)),
                       child: const Row(children: [
@@ -1367,6 +1617,148 @@ class _ShowDetail extends StatelessWidget {
     } catch (x) {
       _say(c, x);
     }
+  }
+}
+
+
+class _ShareRow extends StatelessWidget {
+  const _ShareRow({required this.c, required this.tk});
+  final AppController c;
+  final Ticket tk;
+  @override
+  Widget build(BuildContext context) {
+    return Velvet(
+      margin: const EdgeInsets.only(top: 10),
+      child: Row(children: [
+        const Icon(Icons.group_add_outlined, color: St.spot),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${tk.seats}枚のうち1枚を同行者へ', style: const TextStyle(fontWeight: FontWeight.w900)),
+            Text(
+                tk.companion == null
+                    ? '分配すると、同行者はそれぞれのスマホで入場できます'
+                    : (tk.companionState == '受取済' ? '${tk.companion}さんが受け取りました' : '${tk.companion}さんに送りました（受け取り待ち）'),
+                style: TextStyle(color: tk.companionState == '受取済' ? St.ok : St.sub, fontSize: 12)),
+          ]),
+        ),
+        if (tk.companion == null)
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+            onPressed: tk.used ? null : () => _share(context),
+            child: const Text('分配する'),
+          )
+        else if (!tk.used)
+          TextButton(onPressed: () => c.unshareTicket(tk.id), child: const Text('戻す')),
+      ]),
+    );
+  }
+
+  Future<void> _share(BuildContext context) async {
+    final name = TextEditingController(text: 'さとう ゆい');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('同行者にチケットを送る'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: '同行者のSTAGEPASS ID または名前')),
+          const SizedBox(height: 8),
+          const Text('同行者がアプリで受け取ると、入場用のQRが同行者のスマホに表示されます。入場前なら戻せます。', style: TextStyle(color: St.sub, fontSize: 12)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('やめる')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('送る')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      c.shareTicket(tk.id, name.text);
+    } catch (x) {
+      _say(c, x);
+    }
+  }
+}
+
+class _Setlist extends StatelessWidget {
+  const _Setlist({required this.sh});
+  final Show sh;
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const StHead('セットリスト'),
+      Velvet(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (var i = 0; i < sh.setlist.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(children: [
+                SizedBox(width: 28, child: Text('${i + 1}', style: const TextStyle(color: St.sub, fontWeight: FontWeight.w800, fontFeatures: St.tab))),
+                Expanded(child: Text(sh.setlist[i], style: const TextStyle(fontWeight: FontWeight.w700))),
+              ]),
+            ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _TripCard extends StatefulWidget {
+  const _TripCard({required this.c, required this.showId});
+  final AppController c;
+  final String showId;
+  @override
+  State<_TripCard> createState() => _TripCardState();
+}
+
+class _TripCardState extends State<_TripCard> {
+  late final Trip t = tripOf(widget.c.s, widget.showId);
+  late final TextEditingController go = TextEditingController(text: t.go);
+  late final TextEditingController stay = TextEditingController(text: t.stay);
+  late final TextEditingController back = TextEditingController(text: t.back);
+  bool open = false;
+  @override
+  void dispose() {
+    go.dispose();
+    stay.dispose();
+    back.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filled = t.go.isNotEmpty || t.stay.isNotEmpty || t.back.isNotEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const StHead('遠征メモ'),
+      Velvet(
+        onTap: open ? null : () => setState(() => open = true),
+        child: open
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                TextField(controller: go, decoration: const InputDecoration(labelText: '行き（新幹線・バスなど）', hintText: '例：のぞみ 12:03 東京着')),
+                const SizedBox(height: 8),
+                TextField(controller: stay, decoration: const InputDecoration(labelText: '宿', hintText: '例：会場近くのホテル チェックイン15時')),
+                const SizedBox(height: 8),
+                TextField(controller: back, decoration: const InputDecoration(labelText: '帰り', hintText: '例：終演後の終電 22:41')),
+                const SizedBox(height: 10),
+                FilledButton(
+                  onPressed: () {
+                    widget.c.saveTrip(widget.showId, go.text, stay.text, back.text);
+                    setState(() => open = false);
+                  },
+                  child: const Text('保存する'),
+                ),
+              ])
+            : Row(children: [
+                const Icon(Icons.train_outlined, color: St.spot),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(filled ? [t.go, t.stay, t.back].where((x) => x.isNotEmpty).join('\n') : '行き・宿・帰りをメモしておけます（前日のリマインドにも表示）',
+                      style: TextStyle(color: filled ? St.text : St.sub, fontSize: 13, height: 1.6)),
+                ),
+                const Icon(Icons.edit_outlined, color: St.sub, size: 18),
+              ]),
+      ),
+    ]);
   }
 }
 
@@ -1729,6 +2121,13 @@ class _OrderDetail extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
+            if (active && s.now.isBefore(sl.start))
+              FilledButton.icon(
+                onPressed: () => _go(context, _AddToOrder(c: c, orderId: o.id)),
+                icon: const Icon(Icons.add_shopping_cart_rounded),
+                label: const Text('グッズを追加する（追い買い）'),
+              ),
+            const SizedBox(height: 8),
             if (o.status == '準備中')
               OutlinedButton(
                 onPressed: () async {
@@ -1741,6 +2140,133 @@ class _OrderDetail extends StatelessWidget {
       },
     );
   }
+}
+
+
+/// 取り置きにグッズを追加する（追い買い）
+class _AddToOrder extends StatefulWidget {
+  const _AddToOrder({required this.c, required this.orderId});
+  final AppController c;
+  final String orderId;
+  @override
+  State<_AddToOrder> createState() => _AddToOrderState();
+}
+
+class _AddToOrderState extends State<_AddToOrder> {
+  final qty = <String, int>{};
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final s = c.s;
+    final o = s.orders.firstWhere((x) => x.id == widget.orderId);
+    final sh = showById(s, o.showId);
+    final col = tc(s, sh.tenantId);
+    final ps = s.products.where((p) => p.tenantId == sh.tenantId).toList();
+    int have(String pid) => o.lines.where((l) => l.productId == pid).fold<int>(0, (a, l) => a + l.qty);
+    final add = ps.fold<int>(0, (a, p) => a + p.price * (qty[p.id] ?? 0));
+    return Scaffold(
+      appBar: AppBar(title: const Text('グッズを追加')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+        const Text('SNSで見て欲しくなったグッズも、受け取り時間の前なら同じ取り置きに追加できます。支払いは会場でまとめて。', style: TextStyle(color: St.sub, height: 1.7)),
+        const SizedBox(height: 12),
+        for (final p in ps)
+          Velvet(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Icon(productIcon(p.icon), color: col),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text('${yen(p.price)}　取り置き済み ${have(p.id)}点${p.stock < 30 ? '　残り${p.stock}点' : ''}', style: TextStyle(fontSize: 12, color: p.stock < 30 ? St.warn : St.sub)),
+                ]),
+              ),
+              _Stepper(value: qty[p.id] ?? 0, max: math.min(p.limit - have(p.id), p.stock), onChanged: (v) => setState(() => qty[p.id] = v)),
+            ]),
+          ),
+        const SizedBox(height: 10),
+        FilledButton(
+          onPressed: add == 0
+              ? null
+              : () {
+                  try {
+                    c.addToOrder(o.id, Map<String, int>.from(qty));
+                    c.say('取り置きに追加しました（+${yen(add)}・会場でお支払い）');
+                    Navigator.pop(context);
+                  } catch (x) {
+                    _say(c, x);
+                  }
+                },
+          child: Text(add == 0 ? '追加するグッズを選ぶ' : '${yen(add)}分を追加する'),
+        ),
+      ]),
+    );
+  }
+}
+
+/// 推し活の出費（チケット・グッズ）と月の予算
+class _Spending extends StatefulWidget {
+  const _Spending({required this.c});
+  final AppController c;
+  @override
+  State<_Spending> createState() => _SpendingState();
+}
+
+class _SpendingState extends State<_Spending> {
+  late DateTime m = DateTime(widget.c.s.now.year, widget.c.s.now.month);
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final s = c.s;
+    final sp = spendOf(s, m.year, m.month);
+    final ratio = s.budget == 0 ? 0.0 : sp.total / s.budget;
+    return Scaffold(
+      appBar: AppBar(title: const Text('推し活の出費')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+        Row(children: [
+          IconButton(onPressed: () => setState(() => m = DateTime(m.year, m.month - 1)), icon: const Icon(Icons.chevron_left_rounded)),
+          Expanded(child: Text('${m.year}年${m.month}月', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900))),
+          IconButton(onPressed: () => setState(() => m = DateTime(m.year, m.month + 1)), icon: const Icon(Icons.chevron_right_rounded)),
+        ]),
+        Text(yen(sp.total), style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900, fontFeatures: St.tab)),
+        Text('予算 ${yen(s.budget)}　${ratio > 1 ? '${yen(sp.total - s.budget)}オーバー' : 'あと${yen(s.budget - sp.total)}'}',
+            style: TextStyle(color: ratio > 1 ? St.warn : St.sub, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(9),
+          child: LinearProgressIndicator(value: ratio.clamp(0.0, 1.0).toDouble(), minHeight: 10, backgroundColor: St.velvet2, color: ratio > 1 ? St.warn : (ratio > .8 ? St.spot : St.ok)),
+        ),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: _kv2('チケット', yen(sp.tickets))),
+          Expanded(child: _kv2('グッズ', yen(sp.goods))),
+          Expanded(child: _kv2('取り置き（会場で払う予定）', yen(sp.planned))),
+        ]),
+        const StHead('内訳'),
+        if (sp.items.isEmpty) const Text('この月の出費はありません', style: TextStyle(color: St.sub)),
+        for (final it in sp.items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              Expanded(child: Text(it.key)),
+              Text(yen(it.value), style: const TextStyle(fontWeight: FontWeight.w800, fontFeatures: St.tab)),
+            ]),
+          ),
+        const StHead('月の予算'),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final v in [10000, 20000, 30000, 50000])
+            ChoiceChip(label: Text(yen(v)), selected: s.budget == v, onSelected: (_) => setState(() => c.setBudget(v))),
+        ]),
+        const SizedBox(height: 8),
+        const Text('アプリで登録したチケットと、会場で受け取ったグッズを自動で集計します。', style: TextStyle(color: St.sub, fontSize: 12)),
+      ]),
+    );
+  }
+
+  Widget _kv2(String k, String v) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(k, style: const TextStyle(color: St.sub, fontSize: 11)),
+        Text(v, style: const TextStyle(fontWeight: FontWeight.w900, fontFeatures: St.tab)),
+      ]);
 }
 
 // ================================================================ 参戦記録
@@ -1950,6 +2476,7 @@ class _AttendDetailState extends State<_AttendDetail> with SingleTickerProviderS
           const SizedBox(height: 18),
           Text('${tenantById(s, a.tenantId).name}のファンランク：${rankOf(v)}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900)),
           if (toNextRank(v) > 0) Text('${ranks[rankIndex(v) + 1]}まであと${toNextRank(v)}回', textAlign: TextAlign.center, style: const TextStyle(color: St.sub)),
+          if (setlistOpen(s, sh)) _Setlist(sh: sh),
           const StHead('参戦メモ'),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             for (var i = 1; i <= 5; i++)
@@ -2164,7 +2691,7 @@ class _MyPageState extends State<_MyPage> {
       _Top(c: c, title: 'マイページ', sub: '${s.myName}　${s.me}'),
       const SizedBox(height: 10),
       SizedBox(
-        height: 214,
+        height: 232,
         child: PageView(
           controller: pc,
           onPageChanged: (i) => setState(() => page = i),
@@ -2186,6 +2713,29 @@ class _MyPageState extends State<_MyPage> {
         padding: _pad,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SizedBox(height: 12),
+          for (final f in s.fans.where((f) => f.id == s.me && ids.contains(f.tenantId) && (daysLeft(s, f) ?? 999) <= 60))
+            Velvet(
+              glow: St.warn,
+              child: Row(children: [
+                const Icon(Icons.event_busy_rounded, color: St.warn),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${tenantById(s, f.tenantId).name}の会員期限まであと${daysLeft(s, f)}日', style: const TextStyle(fontWeight: FontWeight.w900)),
+                    const Text('更新を忘れると先行抽選に申し込めません', style: TextStyle(color: St.sub, fontSize: 12)),
+                  ]),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                  onPressed: () async {
+                    final ok = await confirm(context, 'ファンクラブを更新', '公式ファンクラブサイトで更新します（年会費の支払いもサイトで行います）。\nモックのため、ここで更新済みにします。', ok: '更新済みにする');
+                    if (ok) c.renewMember(f.tenantId);
+                  },
+                  child: const Text('更新'),
+                ),
+              ]),
+            ),
+          _menu(Icons.account_balance_wallet_outlined, '推し活の出費', '今月 ${yen(spendOf(s, s.now.year, s.now.month).total)}　予算 ${yen(s.budget)}', () => _go(context, _Spending(c: c))),
           _menu(Icons.card_giftcard_rounded, 'ポイントで特典に応募', '${myPoints(s)}pt　お見送り会・サイン入りポスターなど', () => _go(context, _Rewards(c: c)), hi: true),
           _menu(Icons.inventory_2_outlined, 'グッズの取り置き', orders.isEmpty ? 'まだありません' : '${orders.length}件', orders.isEmpty ? null : () => _go(context, _OrderList(c: c))),
           _menu(Icons.mail_outline_rounded, '送った応援レター', letters.isEmpty ? 'まだありません' : '${letters.length}通　ハート ${letters.where((l) => l.heartAt != null).length}',
@@ -2269,6 +2819,9 @@ class _MemberCard extends StatelessWidget {
                 const Spacer(),
                 Text(s.myName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
                 Text('会員番号 ${f?.memberNo ?? '-'}', style: const TextStyle(color: St.sub, fontFeatures: St.tab)),
+                if (f?.expires != null)
+                  Text('有効期限 ${f!.expires!.year}/${f.expires!.month}/${f.expires!.day}${(daysLeft(s, f) ?? 999) <= 60 ? '（あと${daysLeft(s, f)}日）' : ''}',
+                      style: TextStyle(color: (daysLeft(s, f) ?? 999) <= 60 ? St.warn : St.sub, fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: St.tab)),
                 const SizedBox(height: 10),
                 Row(children: [
                   Text('参戦 $v回', style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -2629,6 +3182,10 @@ IconData noticeIcon(String k) {
       return Icons.forum_rounded;
     case 'letter':
       return Icons.favorite_rounded;
+    case 'entry':
+      return Icons.how_to_vote_rounded;
+    case 'member':
+      return Icons.badge_outlined;
   }
   return Icons.notifications_none_rounded;
 }

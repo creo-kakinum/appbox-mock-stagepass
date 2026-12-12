@@ -157,7 +157,8 @@ void setFollows(AppState s, List<String> ids) {
           joined: s.now,
           visits: 0,
           spend: 0,
-          area: '東京都'));
+          area: '東京都',
+          expires: s.now.add(const Duration(days: 365))));
       s.seq++;
     }
   }
@@ -377,7 +378,11 @@ List<Notice> automations(AppState s) {
     if (!s.now.isBefore(eve) && dayOf(s.now).isBefore(dayOf(sh.start)) && !s.sent.contains(k1)) {
       s.sent.add(k1);
       final has = s.orders.any((o) => o.fanId == s.me && o.showId == sh.id && o.status != 'キャンセル');
-      out.add(notify(s, sh.tenantId, '明日は${tn.name}の公演です', '「${sh.title}」${fmtTime(sh.doors)}開場。${has ? '取り置きしたグッズは受取QRで受け取れます。' : 'グッズの取り置き予約は前日まで。並ばずに受け取れます。'}',
+      Trip? tr;
+      for (final x in s.trips) {
+        if (x.fanId == s.me && x.showId == sh.id && x.go.isNotEmpty) tr = x;
+      }
+      out.add(notify(s, sh.tenantId, '明日は${tn.name}の公演です${tr == null ? '' : '（行き：${tr.go}）'}', '「${sh.title}」${fmtTime(sh.doors)}開場。${has ? '取り置きしたグッズは受取QRで受け取れます。' : 'グッズの取り置き予約は前日まで。並ばずに受け取れます。'}',
           kind: 'remind'));
     }
     final k2 = 'today:${s.me}:${sh.id}';
@@ -387,6 +392,7 @@ List<Notice> automations(AppState s) {
           kind: 'remind'));
     }
   }
+  out.addAll(requestAutomations(s));
   // 物販は受取開始（開演3時間前）に自動で準備完了にする
   for (final sh in s.shows) {
     final k = 'ready:${sh.id}';
@@ -619,6 +625,234 @@ int venueCheers(AppState s, Show sh) {
   return sh.sold * (12 + mins ~/ 4) + s.cheers;
 }
 
+
+// ---------------------------------------------------------------- 利用者の要望から（申込・分配・会員期限・追い買い・出費・遠征）
+
+List<Entry> myApplies(AppState s) {
+  final l = s.entries.where((e) => e.fanId == s.me).toList();
+  l.sort((a, b) => a.resultAt.compareTo(b.resultAt));
+  return l;
+}
+
+/// プレイガイドで抽選に申し込んだことを記録する（当落発表と入金期限をアプリが知らせる）
+Entry addEntry(AppState s, String showId, int seats) {
+  if (s.entries.any((e) => e.fanId == s.me && e.showId == showId && e.status != '落選')) throw 'この公演はすでに記録しています';
+  final r = dayOf(s.now).add(const Duration(days: 3, hours: 12));
+  final e = Entry(id: s.nextId('E'), fanId: s.me, showId: showId, seats: seats, resultAt: r, payBy: r.add(const Duration(days: 3, hours: 11, minutes: 59)), guide: 'ステージぴあっと（架空）');
+  s.entries.add(e);
+  log(s, s.myName, '抽選申込を記録 ${showById(s, showId).title}');
+  return e;
+}
+
+/// 入金したら記録する（支払いはプレイガイドで行う）。チケットが自動で登録される
+Ticket markPaid(AppState s, String entryId) {
+  final e = s.entries.firstWhere((x) => x.id == entryId);
+  if (e.status != '当選') throw '当選したチケットだけ入金済みにできます';
+  e.status = '入金済';
+  final sh = showById(s, e.showId);
+  final n = sh.sold;
+  final seat = sh.capacity >= 1000 ? 'スタンド ${String.fromCharCode(65 + n % 8)}-${n % 40 + 1}' : '整理番号 A-${(n % 300 + 1).toString().padLeft(3, '0')}';
+  final t = Ticket(id: s.nextId('T'), fanId: s.me, showId: e.showId, seat: seat, boughtAt: s.now, code: 'PG-${8000000 + s.seq}', seats: e.seats);
+  s.tickets.add(t);
+  log(s, s.myName, '入金済みにして電子チケットを受け取り ${sh.title}');
+  return t;
+}
+
+/// 同行者にチケットを分配する
+void shareTicket(AppState s, String ticketId, String name) {
+  final t = s.tickets.firstWhere((x) => x.id == ticketId);
+  if (t.seats < 2) throw '1枚のチケットは分配できません';
+  if (t.used) throw '入場済みのチケットは分配できません';
+  final n = name.trim();
+  if (n.isEmpty) throw '同行者のSTAGEPASS IDか名前を入れてください';
+  t.companion = n;
+  t.companionState = '送付済';
+  log(s, s.myName, 'チケットを同行者に分配（$n）');
+}
+
+void unshareTicket(AppState s, String ticketId) {
+  final t = s.tickets.firstWhere((x) => x.id == ticketId);
+  if (t.used) throw '入場済みのため戻せません';
+  t.companion = null;
+  t.companionState = '';
+}
+
+/// ファンクラブの残り日数（期限なしは null）
+int? daysLeft(AppState s, Fan f) => f.expires == null ? null : dayOf(f.expires!).difference(dayOf(s.now)).inDays;
+
+/// 会員の更新（手続きと支払いは公式ファンクラブサイトで行う）
+void renewMember(AppState s, String tenantId) {
+  final f = fanOf(s, s.me, tenantId);
+  if (f == null) return;
+  final base = f.expires == null || f.expires!.isBefore(s.now) ? s.now : f.expires!;
+  f.expires = DateTime(base.year + 1, base.month, base.day);
+  log(s, s.myName, 'ファンクラブを更新 ${tenantById(s, tenantId).name}');
+}
+
+/// 取り置きに追加する（追い買い）。受け取り時間の前まで
+Order addToOrder(AppState s, String orderId, Map<String, int> qty) {
+  final o = s.orders.firstWhere((x) => x.id == orderId);
+  final sl = slotById(s, o.slotId);
+  if (o.status == '受取済' || o.status == 'キャンセル') throw 'この取り置きには追加できません';
+  if (!s.now.isBefore(sl.start)) throw '受け取り時間を過ぎたため追加できません';
+  final lines = List<OrderLine>.from(o.lines);
+  var add = 0;
+  qty.forEach((pid, q) {
+    if (q <= 0) return;
+    final p = productById(s, pid);
+    final have = lines.where((l) => l.productId == pid).fold<int>(0, (a, l) => a + l.qty);
+    if (have + q > p.limit) throw '${p.name}はおひとり${p.limit}点までです';
+    if (q > p.stock) throw '${p.name}の在庫が足りません';
+    lines.add(OrderLine(productId: pid, qty: q, price: p.price));
+    add += p.price * q;
+  });
+  if (add == 0) throw '追加するグッズを選んでください';
+  var pct = 0;
+  for (final c in s.coupons) {
+    if (c.id == o.couponId) pct = c.percent;
+  }
+  qty.forEach((pid, q) {
+    if (q > 0) productById(s, pid).stock -= q;
+  });
+  final sub = lines.fold<int>(0, (a, l) => a + l.price * l.qty);
+  final n = Order(
+      id: o.id,
+      fanId: o.fanId,
+      showId: o.showId,
+      slotId: o.slotId,
+      lines: lines,
+      total: sub - sub * pct ~/ 100,
+      discount: sub * pct ~/ 100,
+      status: o.status,
+      createdAt: o.createdAt,
+      couponId: o.couponId);
+  s.orders[s.orders.indexOf(o)] = n;
+  log(s, s.myName, '取り置きに追加（追い買い）${yen(add)}');
+  return n;
+}
+
+/// 会場物販の待ち時間（分）の目安。取り置きレーンはほぼ待たない
+int goodsWait(AppState s, Show sh) {
+  final h = s.now.difference(sh.start.subtract(const Duration(hours: 3))).inMinutes;
+  if (h < 0 || s.now.isAfter(sh.end)) return 0;
+  final base = (sh.sold / 20).round();
+  return math.max(5, base - h ~/ 3);
+}
+
+bool setlistOpen(AppState s, Show sh) => !sh.end.isAfter(s.now) && sh.setlist.isNotEmpty;
+
+class Spend {
+  Spend(this.tickets, this.goods, this.planned, this.items);
+  final int tickets;
+  final int goods;
+  final int planned; // 取り置き中（会場で支払う予定）
+  final List<MapEntry<String, int>> items;
+  int get total => tickets + goods;
+}
+
+/// その月の推し活の出費（チケット＋受け取ったグッズ）と、これから払う予定
+Spend spendOf(AppState s, int year, int month) {
+  var tk = 0, gd = 0, pl = 0;
+  final items = <MapEntry<String, int>>[];
+  for (final t in s.tickets.where((t) => t.fanId == s.me && t.boughtAt.year == year && t.boughtAt.month == month)) {
+    final sh = showById(s, t.showId);
+    tk += sh.price * t.seats;
+    items.add(MapEntry('チケット ${sh.title}（${t.seats}枚）', sh.price * t.seats));
+  }
+  for (final o in s.orders.where((o) => o.fanId == s.me)) {
+    if (o.status == '受取済' && o.pickedAt != null && o.pickedAt!.year == year && o.pickedAt!.month == month) {
+      gd += o.total;
+      items.add(MapEntry('グッズ ${showById(s, o.showId).title}', o.total));
+    } else if (o.status == '準備中' || o.status == '受取可能') {
+      pl += o.total;
+    }
+  }
+  return Spend(tk, gd, pl, items);
+}
+
+Trip tripOf(AppState s, String showId) {
+  for (final t in s.trips) {
+    if (t.fanId == s.me && t.showId == showId) return t;
+  }
+  final t = Trip(fanId: s.me, showId: showId);
+  s.trips.add(t);
+  return t;
+}
+
+class CalEvent {
+  CalEvent(this.day, this.kind, this.title, this.color, {this.showId, this.entryId});
+  final DateTime day;
+  final String kind; // 公演 / 当落発表 / 入金期限 / 会員期限 / 受け取り
+  final String title;
+  final int color;
+  final String? showId;
+  final String? entryId;
+}
+
+/// 予定カレンダーに出すできごと
+List<CalEvent> calendar(AppState s, DateTime from, DateTime to) {
+  final out = <CalEvent>[];
+  bool inRange(DateTime d) => !d.isBefore(dayOf(from)) && d.isBefore(to);
+  for (final sh in s.shows.where((x) => s.follows.contains(x.tenantId))) {
+    if (inRange(sh.start)) {
+      final mine = myTicket(s, sh.id) != null;
+      out.add(CalEvent(sh.start, '公演', '${mine ? '参戦 ' : ''}${sh.title}', tenantById(s, sh.tenantId).color, showId: sh.id));
+    }
+  }
+  for (final e in myApplies(s)) {
+    final sh = showById(s, e.showId);
+    if (e.status == '抽選中' && inRange(e.resultAt)) out.add(CalEvent(e.resultAt, '当落発表', sh.title, 0xFFFFC14D, showId: sh.id, entryId: e.id));
+    if ((e.status == '抽選中' || e.status == '当選') && inRange(e.payBy)) out.add(CalEvent(e.payBy, '入金期限', sh.title, 0xFFFF8A5B, showId: sh.id, entryId: e.id));
+  }
+  for (final f in s.fans.where((f) => f.id == s.me && s.follows.contains(f.tenantId))) {
+    if (f.expires != null && inRange(f.expires!)) out.add(CalEvent(f.expires!, '会員期限', '${tenantById(s, f.tenantId).name} ファンクラブ', 0xFFB8C4FF));
+  }
+  for (final o in myOrders(s).where((o) => o.status == '準備中' || o.status == '受取可能')) {
+    final sl = slotById(s, o.slotId);
+    if (inRange(sl.start)) out.add(CalEvent(sl.start, '受け取り', 'グッズ ${fmtTime(sl.start)}〜', 0xFF5BD69A, showId: o.showId));
+  }
+  out.sort((a, b) => a.day.compareTo(b.day));
+  return out;
+}
+
+/// 申込・分配・会員期限の自動のお知らせ（時間が進んだとき）
+List<Notice> requestAutomations(AppState s) {
+  final out = <Notice>[];
+  for (final e in myApplies(s)) {
+    final sh = showById(s, e.showId);
+    if (e.status == '抽選中' && !s.now.isBefore(e.resultAt)) {
+      e.status = '当選';
+      out.add(notify(s, sh.tenantId, '当選しました！「${sh.title}」', '${e.seats}枚 当選です。入金期限は${fmtDateTime(e.payBy)}。${e.guide}で入金したら、アプリで「入金済み」にしてください。', kind: 'entry'));
+    }
+    final k = 'pay:${s.me}:${e.id}';
+    if (e.status == '当選' && !s.now.isBefore(e.payBy.subtract(const Duration(days: 1))) && s.now.isBefore(e.payBy) && !s.sent.contains(k)) {
+      s.sent.add(k);
+      out.add(notify(s, sh.tenantId, '入金期限は明日までです', '「${sh.title}」の入金期限は${fmtDateTime(e.payBy)}。期限を過ぎると当選が取り消されます。', kind: 'entry'));
+    }
+    if (e.status == '当選' && !s.now.isBefore(e.payBy)) {
+      e.status = '期限切れ';
+      out.add(notify(s, sh.tenantId, '入金期限を過ぎました', '「${sh.title}」の当選は取り消されました。', kind: 'entry'));
+    }
+  }
+  for (final t in s.tickets.where((t) => t.fanId == s.me && t.companionState == '送付済')) {
+    t.companionState = '受取済';
+    out.add(notify(s, showById(s, t.showId).tenantId, '${t.companion}さんがチケットを受け取りました', '「${showById(s, t.showId).title}」当日はそれぞれのスマホで入場できます。', kind: 'remind'));
+  }
+  for (final f in s.fans.where((f) => f.id == s.me && s.follows.contains(f.tenantId))) {
+    final d = daysLeft(s, f);
+    if (d == null) continue;
+    for (final th in [60, 30, 7, 1]) {
+      final k = 'fc:${s.me}:${f.tenantId}:$th:${f.expires!.year}';
+      if (d <= th && d >= 0 && !s.sent.contains(k)) {
+        s.sent.add(k);
+        out.add(notify(s, f.tenantId, 'ファンクラブの有効期限まであと$d日', '${tenantById(s, f.tenantId).name}の会員期限は${fmtDate(f.expires!)}。更新を忘れると、先行抽選に申し込めなくなります。', kind: 'member'));
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- 模擬データ
 
 AppState seedState() {
@@ -709,6 +943,8 @@ AppState seedState() {
     letters: [],
     points: [],
     rewards: [],
+    entries: [],
+    trips: [],
     profiles: [
       UserProfile(id: 'F0001', name: 'ほしの みく', label: '常連ファン（アイドル・バンド）'),
       UserProfile(id: 'F0002', name: 'あおい りん', label: 'はじめてのファン'),
@@ -754,8 +990,8 @@ AppState seedState() {
   });
 
   // デモの本人：ルミナス☆ナイン（参戦4回）と Neon Harbor（参戦1回）のファンクラブ会員
-  s.fans.add(Fan(id: s.me, name: s.myName, tenantId: 't1', memberNo: 'LN-204817', joined: DateTime(2026, 3, 30), visits: 4, spend: 18500, last: DateTime(2026, 10, 25, 16), area: '東京都'));
-  s.fans.add(Fan(id: s.me, name: s.myName, tenantId: 't3', memberNo: 'NH-551203', joined: DateTime(2026, 9, 1), visits: 1, spend: 4800, last: DateTime(2026, 9, 12, 18), area: '東京都'));
+  s.fans.add(Fan(id: s.me, name: s.myName, tenantId: 't1', memberNo: 'LN-204817', joined: DateTime(2026, 3, 30), visits: 4, spend: 18500, last: DateTime(2026, 10, 25, 16), area: '東京都', expires: DateTime(2027, 3, 29)));
+  s.fans.add(Fan(id: s.me, name: s.myName, tenantId: 't3', memberNo: 'NH-551203', joined: DateTime(2026, 9, 1), visits: 1, spend: 4800, last: DateTime(2026, 9, 12, 18), area: '東京都', expires: DateTime(2027, 1, 5)));
   var nth = 0;
   for (final pid in ['p1', 'p2', 'p3', 'p4']) {
     nth++;
@@ -763,7 +999,7 @@ AppState seedState() {
     s.attends.add(Attend(id: 'A$nth', fanId: s.me, showId: pid, tenantId: 't1', at: sh.doors.add(const Duration(minutes: 20)), nth: nth, how: '入場QR'));
   }
   s.attends.add(Attend(id: 'A9', fanId: s.me, showId: 'p5', tenantId: 't3', at: DateTime(2026, 9, 12, 18, 25), nth: 1, how: '会場チェックイン'));
-  s.tickets.add(Ticket(id: 'T1', fanId: s.me, showId: 's1', seat: 'スタンド C-18', boughtAt: DateTime(2026, 11, 2, 21), code: 'PG-7730214'));
+  s.tickets.add(Ticket(id: 'T1', fanId: s.me, showId: 's1', seat: 'スタンド C-18', boughtAt: DateTime(2026, 11, 2, 21), code: 'PG-7730214', seats: 2));
   s.tickets.add(Ticket(id: 'T2', fanId: s.me, showId: 's5', seat: '整理番号 A-087', boughtAt: DateTime(2026, 11, 15, 12), code: 'PG-8102655'));
   s.coupons.add(Coupon(
       id: 'C1',
@@ -821,8 +1057,8 @@ AppState seedState() {
 
 
   // スーパーファン（くろさき じん）：Neon Harbor に通算11回。アプリ導入前の参戦は会員記録から移行済み
-  s.fans.add(Fan(id: 'F0003', name: 'くろさき じん', tenantId: 't3', memberNo: 'NH-100042', joined: DateTime(2024, 5, 3), visits: 11, spend: 52800, last: DateTime(2026, 9, 12, 18), area: '神奈川県'));
-  s.fans.add(Fan(id: 'F0003', name: 'くろさき じん', tenantId: 't4', memberNo: 'NJ-300118', joined: DateTime(2025, 1, 10), visits: 6, spend: 9000, last: DateTime(2026, 11, 28, 19), area: '神奈川県'));
+  s.fans.add(Fan(id: 'F0003', name: 'くろさき じん', tenantId: 't3', memberNo: 'NH-100042', joined: DateTime(2024, 5, 3), visits: 11, spend: 52800, last: DateTime(2026, 9, 12, 18), area: '神奈川県', expires: DateTime(2027, 5, 2)));
+  s.fans.add(Fan(id: 'F0003', name: 'くろさき じん', tenantId: 't4', memberNo: 'NJ-300118', joined: DateTime(2025, 1, 10), visits: 6, spend: 9000, last: DateTime(2026, 11, 28, 19), area: '神奈川県', expires: DateTime(2026, 12, 31)));
   var jn = 8;
   for (final pid in ['p7', 'p8', 'p5']) {
     jn++;
@@ -834,6 +1070,31 @@ AppState seedState() {
   s.tickets.add(Ticket(id: 'T3', fanId: 'F0003', showId: 's5', seat: '整理番号 A-002', boughtAt: DateTime(2026, 11, 10, 10), code: 'PG-5019938'));
   s.tickets.add(Ticket(id: 'T4', fanId: 'F0003', showId: 's6', seat: '整理番号 A-031', boughtAt: DateTime(2026, 12, 1, 22), code: 'PG-6620417'));
   s.coupons.add(Coupon(id: 'C2', fanId: 'F0003', tenantId: 't3', title: 'プラチナ到達記念 グッズ20%OFF', percent: 20, expires: DateTime(2027, 2, 28), reason: 'ランクアップ特典'));
+
+
+  // セットリスト（終演後にアプリで公開。架空の曲名）
+  const setlists = {
+    'p1': ['ひかりの粒', 'スニーカー・サマー', '九つの星座', 'ないしょのミルクティー', '最終列車でまたね'],
+    'p2': ['九つの星座', '晴れのち、きみ', 'スニーカー・サマー', 'ありがとうの代わりに'],
+    'p3': ['SUN RAYS', '晴れのち、きみ', 'ひかりの粒', '真夏のプリズム', 'アンコール：九つの星座'],
+    'p4': ['秋桜メモリーズ', 'ないしょのミルクティー', '最終列車でまたね', 'アンコール：ひかりの粒'],
+    'p5': ['港の灯', '錆びた錨', 'ブルーアワー', '夜明けの埠頭', 'アンコール：灯台'],
+    'p7': ['潮騒', 'ブルーアワー', '錆びた錨'],
+    'p8': ['夜明けの埠頭', '港の灯', '北緯35度', 'アンコール：灯台'],
+    's1': ['ひかりの粒', '冬のプラネタリウム', '九つの星座', 'スノードーム', '晴れのち、きみ', 'アンコール：ありがとうの代わりに'],
+    's5': ['LIGHTHOUSE', '港の灯', '北緯35度', 'ブルーアワー', 'アンコール：灯台'],
+  };
+  setlists.forEach((id, songs) => showById(s, id).setlist.addAll(songs));
+
+  // チケットの抽選申込（プレイガイドで申し込んだものを記録）
+  s.entries.add(Entry(
+      id: 'E1',
+      fanId: 'F0001',
+      showId: 's2',
+      seats: 2,
+      resultAt: DateTime(2026, 12, 15, 12),
+      payBy: DateTime(2026, 12, 18, 23, 59),
+      guide: 'ステージぴあっと（架空）'));
 
   // タイムライン（架空のメンバーの投稿）
   void post(String id, String tid, String author, String body, DateTime at, int likes, int art) =>

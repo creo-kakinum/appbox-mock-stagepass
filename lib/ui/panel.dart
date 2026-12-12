@@ -51,6 +51,8 @@ class _ScenarioPanelState extends State<ScenarioPanel> {
             pair(OutlinedButton(onPressed: () => c.advance(const Duration(hours: 1)), child: const Text('＋1時間')),
                 OutlinedButton(onPressed: () => c.advance(const Duration(days: 1)), child: const Text('＋1日'))),
             const SizedBox(height: 8),
+            OutlinedButton(onPressed: c.jumpResult, child: const Text('次の当落発表の時刻へ')),
+            const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               value: showId,
               isExpanded: true,
@@ -131,7 +133,9 @@ class _Steps extends StatelessWidget {
     '会場「みなとベイアリーナ」に到着 → アプリのホームでチェックイン → 半券（5回目）→ 裏返して参戦メモ',
     '「開演時刻へ」→ ホームの応援モードでスマホがペンライトに',
     '管理Web「応援レター」でハートを返す／「タイムライン投稿」「ポイント特典」の抽選 → アプリに通知',
-    'ユーザーを「あおい りん（はじめて）」「くろさき じん（スーパーファン）」に切り替えて見え方を比べる',
+    '「予定」タブのカレンダーで、年末公演の当落発表と入金期限を確認 →「次の当落発表の時刻へ」→ 当選通知 → 入金済みにする → 電子チケット',
+    '2枚のチケットを同行者に分配／取り置きに追い買い／遠征メモ／マイページで推し活の出費と会員期限の更新',
+    'ユーザーを「あおい りん（はじめて）」「くろさき じん（スーパーファン・会員期限が近い）」に切り替えて見え方を比べる',
   ];
   @override
   Widget build(BuildContext context) {

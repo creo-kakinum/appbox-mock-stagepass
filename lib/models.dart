@@ -78,10 +78,12 @@ class Show {
     required this.price,
     required this.capacity,
     required this.sold,
-  });
+    List<String>? setlist,
+  }) : setlist = setlist ?? [];
   final String id;
   final String tenantId;
   String title;
+  final List<String> setlist; // セットリスト（終演後に公開）
   final String venueId;
   DateTime start; // 開演
   int price;
@@ -91,8 +93,17 @@ class Show {
   DateTime get doors => start.subtract(const Duration(hours: 1)); // 開場
   DateTime get end => start.add(const Duration(hours: 2, minutes: 30));
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'tenantId': tenantId, 'title': title, 'venueId': venueId, 'start': start.toIso8601String(), 'price': price, 'capacity': capacity, 'sold': sold};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tenantId': tenantId,
+        'title': title,
+        'venueId': venueId,
+        'start': start.toIso8601String(),
+        'price': price,
+        'capacity': capacity,
+        'sold': sold,
+        'setlist': setlist
+      };
   factory Show.fromJson(Map<String, dynamic> j) => Show(
       id: j['id'] as String,
       tenantId: j['tenantId'] as String,
@@ -101,7 +112,8 @@ class Show {
       start: _d(j['start']),
       price: j['price'] as int,
       capacity: j['capacity'] as int,
-      sold: j['sold'] as int);
+      sold: j['sold'] as int,
+      setlist: ((j['setlist'] as List?) ?? const []).map((e) => e as String).toList());
 }
 
 /// グッズ
@@ -209,7 +221,7 @@ class Order {
 
 /// 電子チケット（購入は公式プレイガイド。アプリには受付番号で登録する）
 class Ticket {
-  Ticket({required this.id, required this.fanId, required this.showId, required this.seat, required this.boughtAt, this.used = false, this.code = ''});
+  Ticket({required this.id, required this.fanId, required this.showId, required this.seat, required this.boughtAt, this.used = false, this.code = '', this.seats = 1, this.companion, this.companionState = ''});
   final String id;
   final String fanId;
   final String showId;
@@ -217,8 +229,21 @@ class Ticket {
   final DateTime boughtAt; // アプリに登録した日時
   bool used;
   final String code; // プレイガイドの受付番号
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'fanId': fanId, 'showId': showId, 'seat': seat, 'boughtAt': boughtAt.toIso8601String(), 'used': used, 'code': code};
+  final int seats; // 枚数
+  String? companion; // 分配した同行者
+  String companionState; // '' / 送付済 / 受取済
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fanId': fanId,
+        'showId': showId,
+        'seat': seat,
+        'boughtAt': boughtAt.toIso8601String(),
+        'used': used,
+        'code': code,
+        'seats': seats,
+        'companion': companion,
+        'companionState': companionState
+      };
   factory Ticket.fromJson(Map<String, dynamic> j) => Ticket(
       id: j['id'] as String,
       fanId: j['fanId'] as String,
@@ -226,7 +251,10 @@ class Ticket {
       seat: j['seat'] as String,
       boughtAt: _d(j['boughtAt']),
       used: (j['used'] as bool?) ?? false,
-      code: (j['code'] as String?) ?? '');
+      code: (j['code'] as String?) ?? '',
+      seats: (j['seats'] as int?) ?? 1,
+      companion: j['companion'] as String?,
+      companionState: (j['companionState'] as String?) ?? '');
 }
 
 /// 参戦記録（デジタル参戦カード）
@@ -403,6 +431,7 @@ class Fan {
     required this.spend,
     this.last,
     this.area = '',
+    this.expires,
   });
   final String id; // 本人は F0001
   final String name;
@@ -413,8 +442,10 @@ class Fan {
   int spend; // グッズ購入額（円）
   DateTime? last;
   final String area;
+  DateTime? expires; // ファンクラブの有効期限
 
   Map<String, dynamic> toJson() => {
+        'expires': expires?.toIso8601String(),
         'id': id,
         'name': name,
         'tenantId': tenantId,
@@ -434,7 +465,8 @@ class Fan {
       visits: j['visits'] as int,
       spend: j['spend'] as int,
       last: _dn(j['last']),
-      area: (j['area'] as String?) ?? '');
+      area: (j['area'] as String?) ?? '',
+      expires: _dn(j['expires']));
 }
 
 /// 管理Webのアカウント。tenantId が null は運営（全団体を見られる）
@@ -602,6 +634,64 @@ class Reward {
       icon: (j['icon'] as String?) ?? 'gift');
 }
 
+/// チケットの抽選申込（申込・入金はプレイガイドで行い、アプリは状況と期限を管理する）
+class Entry {
+  Entry({
+    required this.id,
+    required this.fanId,
+    required this.showId,
+    required this.seats,
+    required this.resultAt,
+    required this.payBy,
+    required this.guide,
+    this.status = '抽選中',
+  });
+  final String id;
+  final String fanId;
+  final String showId;
+  final int seats;
+  final DateTime resultAt; // 当落発表
+  final DateTime payBy; // 入金期限
+  final String guide; // プレイガイド名（架空）
+  String status; // 抽選中 / 当選 / 落選 / 入金済
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fanId': fanId,
+        'showId': showId,
+        'seats': seats,
+        'resultAt': resultAt.toIso8601String(),
+        'payBy': payBy.toIso8601String(),
+        'guide': guide,
+        'status': status
+      };
+  factory Entry.fromJson(Map<String, dynamic> j) => Entry(
+      id: j['id'] as String,
+      fanId: j['fanId'] as String,
+      showId: j['showId'] as String,
+      seats: j['seats'] as int,
+      resultAt: _d(j['resultAt']),
+      payBy: _d(j['payBy']),
+      guide: j['guide'] as String,
+      status: j['status'] as String);
+}
+
+/// 遠征メモ（行き・宿・帰り）
+class Trip {
+  Trip({required this.fanId, required this.showId, this.go = '', this.stay = '', this.back = ''});
+  final String fanId;
+  final String showId;
+  String go;
+  String stay;
+  String back;
+  Map<String, dynamic> toJson() => {'fanId': fanId, 'showId': showId, 'go': go, 'stay': stay, 'back': back};
+  factory Trip.fromJson(Map<String, dynamic> j) => Trip(
+      fanId: j['fanId'] as String,
+      showId: j['showId'] as String,
+      go: (j['go'] as String?) ?? '',
+      stay: (j['stay'] as String?) ?? '',
+      back: (j['back'] as String?) ?? '');
+}
+
 /// モックで切り替えられるファンユーザー（端末ごとの状態もここに持つ）
 class UserProfile {
   UserProfile({
@@ -614,6 +704,7 @@ class UserProfile {
     this.loggedIn = false,
     this.lastCheck,
     this.cheers = 0,
+    this.budget = 30000,
   }) : follows = follows ?? [];
   final String id;
   final String name;
@@ -624,7 +715,9 @@ class UserProfile {
   bool loggedIn;
   String? lastCheck;
   int cheers;
+  int budget; // 推し活の月の予算
   Map<String, dynamic> toJson() => {
+        'budget': budget,
         'id': id,
         'name': name,
         'label': label,
@@ -644,7 +737,8 @@ class UserProfile {
       notif: (j['notif'] as bool?) ?? false,
       loggedIn: (j['loggedIn'] as bool?) ?? false,
       lastCheck: j['lastCheck'] as String?,
-      cheers: (j['cheers'] as int?) ?? 0);
+      cheers: (j['cheers'] as int?) ?? 0,
+      budget: (j['budget'] as int?) ?? 30000);
 }
 
 /// アプリ全体の状態
@@ -671,12 +765,14 @@ class AppState {
     required this.points,
     required this.rewards,
     required this.profiles,
+    required this.entries,
+    required this.trips,
     this.me = 'F0001',
     this.atVenue,
     this.seq = 1000,
   });
 
-  static const version = 3;
+  static const version = 4;
 
   DateTime now;
   final List<Tenant> tenants;
@@ -699,6 +795,8 @@ class AppState {
   final List<PointTx> points;
   final List<Reward> rewards;
   final List<UserProfile> profiles;
+  final List<Entry> entries;
+  final List<Trip> trips;
 
   // ファンアプリを操作している本人（モックのユーザー切替で変わる）
   String me;
@@ -714,6 +812,8 @@ class AppState {
   set loggedIn(bool v) => cur.loggedIn = v;
   String? get lastCheck => cur.lastCheck; // 毎日の推しチェックをした日（yyyy-mm-dd）
   set lastCheck(String? v) => cur.lastCheck = v;
+  int get budget => cur.budget;
+  set budget(int v) => cur.budget = v;
   int get cheers => cur.cheers; // 応援モードで送った応援の回数
   set cheers(int v) => cur.cheers = v;
   String? atVenue; // 会場にいる（位置情報のモック）。会場IDか null
@@ -747,6 +847,8 @@ class AppState {
         'points': points.map((e) => e.toJson()).toList(),
         'rewards': rewards.map((e) => e.toJson()).toList(),
         'profiles': profiles.map((e) => e.toJson()).toList(),
+        'entries': entries.map((e) => e.toJson()).toList(),
+        'trips': trips.map((e) => e.toJson()).toList(),
         'me': me,
         'atVenue': atVenue,
         'seq': seq,
@@ -774,6 +876,8 @@ class AppState {
         points: _list(j['points'], PointTx.fromJson),
         rewards: _list(j['rewards'], Reward.fromJson),
         profiles: _list(j['profiles'], UserProfile.fromJson),
+        entries: _list(j['entries'], Entry.fromJson),
+        trips: _list(j['trips'], Trip.fromJson),
         me: (j['me'] as String?) ?? 'F0001',
         atVenue: j['atVenue'] as String?,
         seq: (j['seq'] as int?) ?? 1000,

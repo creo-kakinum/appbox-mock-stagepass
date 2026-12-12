@@ -5,6 +5,7 @@ import 'package:stagepass/models.dart';
 // 業務ロジックのうち、自動で確かめられるもの
 void main() {
   more();
+  requests();
   test('参戦回数でランクが決まる', () {
     expect(rankOf(0), 'ブロンズ');
     expect(rankOf(3), 'シルバー');
@@ -157,6 +158,68 @@ void more() {
     s.me = 'F0002';
     expect(s.agreed, isFalse);
     expect(myAttends(s), isEmpty);
+  });
+}
+
+void requests() {
+  test('抽選申込：当落発表で当選し、入金済みにするとチケットが届く', () {
+    final s = seedState();
+    s.follows = ['t1', 't3'];
+    final e = s.entries.firstWhere((x) => x.id == 'E1');
+    s.now = e.resultAt;
+    final ns = automations(s);
+    expect(e.status, '当選');
+    expect(ns.any((n) => n.kind == 'entry'), isTrue);
+    final t = markPaid(s, 'E1');
+    expect(t.seats, 2);
+    expect(myTicket(s, 's2'), isNotNull);
+  });
+
+  test('入金期限を過ぎると当選は取り消し', () {
+    final s = seedState();
+    final e = s.entries.firstWhere((x) => x.id == 'E1');
+    s.now = e.payBy.add(const Duration(minutes: 1));
+    automations(s);
+    expect(e.status, '期限切れ');
+  });
+
+  test('同行者への分配：2枚のチケットだけ、入場前なら戻せる', () {
+    final s = seedState();
+    shareTicket(s, 'T1', 'さとう ゆい');
+    expect(myTicket(s, 's1')!.companionState, '送付済');
+    expect(() => shareTicket(s, 'T2', 'だれか'), throwsA(isA<String>()));
+    unshareTicket(s, 'T1');
+    expect(myTicket(s, 's1')!.companion, isNull);
+  });
+
+  test('会員期限が近づくと知らせ、更新すると1年延びる', () {
+    final s = seedState();
+    s.follows = ['t1', 't3'];
+    final f = fanOf(s, 'F0001', 't3')!;
+    final ns = automations(s);
+    expect(ns.any((n) => n.kind == 'member'), isTrue);
+    renewMember(s, 't3');
+    expect(f.expires, DateTime(2028, 1, 5));
+  });
+
+  test('追い買い：受け取り時間の前なら取り置きに追加できる', () {
+    final s = seedState();
+    final o = placeOrder(s, 's1', slotsOf(s, 's1').last.id, {'g11': 1}, null);
+    final n = addToOrder(s, o.id, {'g12': 1});
+    expect(n.total, 4000 + 2500);
+    expect(() => addToOrder(s, o.id, {'g11': 3}), throwsA(isA<String>()));
+    s.now = slotById(s, o.slotId).start;
+    expect(() => addToOrder(s, o.id, {'g14': 1}), throwsA(isA<String>()));
+  });
+
+  test('セットリストは終演後に公開、出費はチケットと受け取ったグッズを集計', () {
+    final s = seedState();
+    final sh = showById(s, 's1');
+    expect(setlistOpen(s, sh), isFalse);
+    s.now = sh.end.add(const Duration(minutes: 1));
+    expect(setlistOpen(s, sh), isTrue);
+    final sp = spendOf(s, 2026, 11);
+    expect(sp.tickets, 6800 * 2 + 5200);
   });
 }
 

@@ -74,7 +74,7 @@ class _ShellState extends State<Shell> {
     if (n == null) return;
     final c = widget.c;
     c.readNotice(n.id);
-    const tabs = {'goods': 2, 'attend': 3, 'remind': 0, 'post': 1, 'letter': 4, 'coupon': 4, 'campaign': 0};
+    const tabs = {'goods': 2, 'attend': 3, 'remind': 0, 'post': 1, 'letter': 4, 'coupon': 4, 'campaign': 0, 'entry': 2, 'member': 4};
     c.openTab(tabs[n.kind] ?? 0);
     setState(() {
       banner = null;

@@ -169,6 +169,63 @@ class AppController extends ChangeNotifier {
 
   void saveCheers() => repo.save(s);
 
+  // ---- 利用者の要望から追加
+  void addEntry(String showId, int seats) {
+    final en = e.addEntry(s, showId, seats);
+    _commit();
+    say('抽選申込を記録しました。当落発表（${e.fmtDateTime(en.resultAt)}）をお知らせします');
+  }
+
+  void markPaid(String entryId) {
+    final t = e.markPaid(s, entryId);
+    final sh = e.showById(s, t.showId);
+    final n = e.notify(s, sh.tenantId, '電子チケットが届きました', '「${sh.title}」${t.seats}枚。同行者への分配もアプリからできます。', kind: 'remind');
+    _commit([n]);
+  }
+
+  void removeEntry(String entryId) {
+    s.entries.removeWhere((x) => x.id == entryId);
+    _commit();
+  }
+
+  void shareTicket(String ticketId, String name) {
+    e.shareTicket(s, ticketId, name);
+    _commit();
+    say('$nameさんにチケットを送りました');
+  }
+
+  void unshareTicket(String ticketId) {
+    e.unshareTicket(s, ticketId);
+    _commit();
+    say('分配を取り消しました');
+  }
+
+  void renewMember(String tenantId) {
+    e.renewMember(s, tenantId);
+    _commit();
+    say('更新しました（モック）。本番は公式ファンクラブサイトで手続きします');
+  }
+
+  Order addToOrder(String orderId, Map<String, int> qty) {
+    final o = e.addToOrder(s, orderId, qty);
+    _commit();
+    return o;
+  }
+
+  void saveTrip(String showId, String go, String stay, String back) {
+    final t = e.tripOf(s, showId);
+    t.go = go.trim();
+    t.stay = stay.trim();
+    t.back = back.trim();
+    _commit();
+    say('遠征メモを保存しました');
+  }
+
+  void setBudget(int v) {
+    s.budget = v;
+    _commit();
+  }
+
   void readNotice(String id) {
     for (final n in s.notices) {
       if (n.id == id) n.read = true;
@@ -307,6 +364,17 @@ class AppController extends ChangeNotifier {
     if (t.isAfter(s.now)) s.now = t;
     final ns = e.automations(s);
     _commit(ns);
+  }
+
+  /// 次の当落発表の時刻まで進める
+  void jumpResult() {
+    final l = e.myApplies(s).where((x) => x.status == '抽選中').toList();
+    if (l.isEmpty) {
+      say('抽選中の申込はありません（予定タブで記録できます）');
+      return;
+    }
+    if (l.first.resultAt.isAfter(s.now)) s.now = l.first.resultAt;
+    _commit(e.automations(s));
   }
 
   /// 開演時刻まで進める（応援モードを試せる）
