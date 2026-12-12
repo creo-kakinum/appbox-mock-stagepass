@@ -1,0 +1,17 @@
+{
+  "name": "STAGEPASS モック",
+  "short_name": "STAGEPASS",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#14121C",
+  "theme_color": "#7B5CFF",
+  "description": "中堅アーティスト・劇団向け共通ファンアプリのモック（架空データのみ）",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false,
+  "icons": [
+    {"src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/Icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/Icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+    {"src": "icons/Icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
