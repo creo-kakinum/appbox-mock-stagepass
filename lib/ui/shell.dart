@@ -86,18 +86,25 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final c = widget.c;
     final w = MediaQuery.of(context).size.width;
-    final wide = w >= 1100;
+    final wide = w >= 1100; // 管理Webと並べられる広さ
+    final framed = w >= 600; // スマホ以外（PC・タブレット）はスマホの枠に入れて見せる
     if (!wide && view == Mode.both) view = Mode.fan;
     Widget body;
     if (!Env.isMock) {
       body = target == 'admin' ? AdminApp(c: c) : FanApp(c: c);
     } else if (view == Mode.admin) {
       body = AdminApp(c: c);
-    } else if (wide) {
-      final phone = _PhoneFrame(child: _withBanner(FanApp(c: c)));
+    } else if (framed) {
+      // 学生アプリのモックと同じく、スマホと同じ縦横比の枠を画面に収まる大きさで中央に置く
+      final phone = FittedBox(fit: BoxFit.contain, child: _PhoneFrame(child: _withBanner(FanApp(c: c))));
       body = view == Mode.both
           ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Padding(padding: const EdgeInsets.fromLTRB(20, 16, 12, 16), child: SizedBox(width: 400, child: phone)),
+              Container(
+                color: St.night,
+                width: 440,
+                padding: const EdgeInsets.all(12),
+                child: Center(child: phone),
+              ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 16, 20, 16),
@@ -108,8 +115,8 @@ class _ShellState extends State<Shell> {
           : Container(
               color: St.night,
               alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: SizedBox(width: 400, child: phone),
+              padding: const EdgeInsets.all(12),
+              child: phone,
             );
     } else {
       body = _withBanner(FanApp(c: c));
@@ -305,15 +312,24 @@ class _PhoneFrame extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
+    // 中身は一般的なスマホと同じ 390×800 で描く（枠の外側の大きさは FittedBox で画面に合わせる）
     return Container(
-      padding: const EdgeInsets.all(10),
+      width: 416,
+      height: 826,
+      padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
         color: Colors.black,
-        borderRadius: BorderRadius.circular(46),
+        borderRadius: BorderRadius.circular(48),
         border: Border.all(color: const Color(0xFF2B2440), width: 2),
         boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 40, offset: Offset(0, 18))],
       ),
-      child: ClipRRect(borderRadius: BorderRadius.circular(36), child: child),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(38),
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(size: const Size(390, 800), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
+          child: child,
+        ),
+      ),
     );
   }
 }

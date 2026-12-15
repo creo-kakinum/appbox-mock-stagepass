@@ -91,7 +91,7 @@ flutter run -d chrome --dart-define=APP_ENV=mock
 |---|---|
 | iPhone | Safariで Web版のURL を開く → 共有ボタン →「ホーム画面に追加」 |
 | Android | Releases から `stagepass-mock.apk` をダウンロードしてインストール（初回は「この提供元のアプリを許可」をオン）。Chromeで Web版を開いてもよい |
-| PC | Web版のURLを開く（横幅が広いと、ファンアプリ・管理Web・操作パネルが横に並ぶ） |
+| PC・タブレット | Web版のURLを開く。ファンアプリはスマホの枠（スマホと同じ縦横比）に入れて中央に表示。幅1100px以上なら「並べる」で管理Webと横に並べられる |
 
 Firebase（Hosting・App Distribution）でも配れます。手順は KEEP90 モックと同じで、Secrets に `FB_PROJECT_ID`・`FB_ANDROID_APP_ID`・`FIREBASE_SERVICE_ACCOUNT` を登録します。
 
